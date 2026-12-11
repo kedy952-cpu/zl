@@ -1,0 +1,116 @@
+// ZLOS — ZL ile yazılmış küçük bir çekirdek ve kabuk (shell).
+// İşletim sistemi yok: bilgisayar açılınca doğrudan bu kod çalışır,
+// ekrana VGA ile yazar, klavyeyi ve saat çipini portlardan okur.
+//
+//   zl kernel examples/zlos/shell.zl zlos.elf        // derle
+//   zl kernel -r examples/zlos/shell.zl zlos.elf     // derle ve QEMU'da çalıştır
+//   (Mac: brew install qemu lld llvm   Linux: sudo apt install qemu-system-x86)
+
+// ---------- donanım ----------
+
+// CMOS saat çipinden bir değer (BCD -> sayı)
+int cmos(int r) {
+    outb(112, r)
+    int v = inb(113)
+    return (v / 16) * 10 + v % 16
+}
+
+void iki(int n) {
+    if (n < 10) { print("0") }
+    print(n)
+}
+
+void yeniden_baslat() {
+    log("Yeniden baslatiliyor...")
+    outb(100, 254)
+}
+
+void kapat() {
+    log("Kapatiliyor...")
+    outw(1540, 8192)
+    outw(45060, 8192)
+    log("Kapatilamadi. Artik bilgisayari kapatabilirsin.")
+    while (true) { asm("cli; hlt") }
+}
+
+// ---------- komutlar ----------
+
+void yardim() {
+    log("Komutlar:")
+    log("  yardim     bu liste")
+    log("  temizle    ekrani temizler")
+    log("  hakkinda   ZLOS hakkinda")
+    log("  saat       saat ve tarih (CMOS saat cipi)")
+    log("  yaz        yazdigini ekrana yazar")
+    log("  say        1'den 10'a kadar sayar")
+    log("  yeniden    bilgisayari yeniden baslatir")
+    log("  kapat      bilgisayari kapatir")
+    log("Yukari/asagi ok: onceki komutlar")
+}
+
+void hakkinda() {
+    log("ZLOS 0.1 - ZL programlama dili ile yazildi")
+    log("32-bit x86, Multiboot. Ekran: VGA metin modu 80x25.")
+    log("Klavye: PS/2 portu (0x60), saat: CMOS (0x70 / 0x71).")
+}
+
+void saat() {
+    print("Saat: ")
+    iki(cmos(4))
+    print(":")
+    iki(cmos(2))
+    print(":")
+    iki(cmos(0))
+    log("")
+    print("Tarih: ")
+    iki(cmos(7))
+    print(".")
+    iki(cmos(8))
+    print(".20")
+    iki(cmos(9))
+    log("")
+}
+
+void say() {
+    int i = 1
+    while (i <= 10) {
+        print(i)
+        print(" ")
+        i++
+    }
+    log("")
+}
+
+void yaz() {
+    string metin = input("Ne yazayim? ")
+    log(metin)
+}
+
+// ---------- kabuk ----------
+
+void calistir(string k) {
+    if (k == "") { return }
+    if (k == "yardim" || k == "help") { yardim() }
+    elif (k == "temizle" || k == "clear") { log.clear() }
+    elif (k == "hakkinda") { hakkinda() }
+    elif (k == "saat") { saat() }
+    elif (k == "yaz") { yaz() }
+    elif (k == "say") { say() }
+    elif (k == "yeniden") { yeniden_baslat() }
+    elif (k == "kapat") { kapat() }
+    else {
+        print("Bilinmeyen komut: ")
+        print(k)
+        log("  (yardim yaz)")
+    }
+}
+
+void kernel_main() {
+    log("ZLOS 0.1 - ZL ile yazilmis cekirdek")
+    log("Komutlari gormek icin: yardim")
+    log("")
+    while (true) {
+        string komut = input("zlos> ")
+        calistir(komut)
+    }
+}

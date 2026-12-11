@@ -8,6 +8,7 @@ Install: macOS/Linux `sh install.sh` (or double-click `ZL Kurulum.command` on Ma
 `zl kernel examples/kernel/kernel.zl kernel.elf`
 `zl compile examples/kernel/kernel.zl kernel.elf --freestanding`
 `zl kernel -r examples/kernel/kernel.zl kernel.elf` (requires qemu-system-i386)
+`zl kernel -r examples/zlos/shell.zl zlos.elf` boots ZLOS, a small kernel with a shell (help, clear, time from the CMOS clock, echo, reboot, shutdown; arrow keys recall earlier commands). Kernel code can use `print(x)` (no new line), `log(x)`, `log.clear()`, `input(prompt)`, `inb/outb/inw/outw/inl/outl`, functions, `if/elif/else`, `while`, string `==`.
 Kernel is a 32-bit x86 Multiboot ELF, not a complete operating system. Linux requires GNU as/ld; macOS requires clang and ld.lld on PATH (for example via Homebrew lld). QEMU is separate. 
 
 ## Source libraries
