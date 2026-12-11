@@ -1,7 +1,7 @@
 // Ursina (Python 3D oyun motoru) ZL'den
 //   kurulum: zl install ursina   (ya da zl install py:ursina)
 #import { py:ursina }
-
+unsafe {
 app = ursina.Ursina()
 
 kup = ursina.Entity(model="cube", color=ursina.color.orange, scale=2, texture="white_cube")
@@ -19,5 +19,6 @@ def update():
     kup.z += (held_keys['w'] - held_keys['s']) * 4 * time.dt
 ")
 
-app.run()                      // pencere kapanınca program devam eder
+app.run()  
+                    }                    // pencere kapanınca program devam eder
 log("oyun kapandı")

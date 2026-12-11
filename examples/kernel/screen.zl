@@ -1,4 +1,0 @@
-// A bare-metal library. No operating system needed.
-void welcome() {
-    log("Welcome to ZLOS!")
-}
