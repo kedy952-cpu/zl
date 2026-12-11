@@ -1,0 +1,35 @@
+// qml { } : Qt ile pencere / uygulama arayüzü
+// bir kere kur:  brew install qt
+isim = "Ahmet"
+sayac = 0
+
+qml {
+    ApplicationWindow {
+        visible: true
+        width: 420; height: 260
+        title: "ZL + QML"
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: 12
+
+            Label {
+                text: "Merhaba {{isim}}!"
+                font.pixelSize: 24
+            }
+
+            Button {
+                property int n: {{sayac}}
+                text: "Tıklandı: " + n
+                onClicked: n++
+            }
+
+            TextField {
+                placeholderText: "Bir şey yaz..."
+                onAccepted: console.log("yazılan:", text)
+            }
+        }
+    }
+}
+
+log("pencere kapandı")

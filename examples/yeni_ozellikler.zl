@@ -1,0 +1,34 @@
+// import gerekmez: f dilin içinde
+f.mkdir("notlar")
+f.write("notlar/a.txt", "elma\narmut\n")
+f.write("notlar/b.txt", "kiraz\n")
+
+// 1) Python gibi for-in: klasördeki dosyalar ve içerikleri
+for (yol in f.files("notlar")) {
+    log(yol, " -> ", f.read(yol))
+}
+
+// 2) Bir dosyanın satırları üzerinde dön
+for (satir in f.open("notlar/a.txt")) {
+    log("satır: ", satir)
+}
+
+// 3) Listeler, yazılar, range
+for (isim in f.list("notlar")) { log(isim) }
+for (harf in "dün") { log(harf) }
+toplam = 0
+for (i in range(1, 5)) {
+    if (i == 3) { continue }
+    toplam += i
+}
+log("toplam: ", toplam)
+
+// parantezsiz de olur
+for x in [10, 20] { log(x) }
+
+// 4) Güvenlik: const ve unsafe
+const PI = 3.14
+log(PI)
+unsafe {
+    asm("nop")
+}

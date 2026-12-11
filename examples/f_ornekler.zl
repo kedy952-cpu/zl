@@ -1,0 +1,41 @@
+
+// 1) Yeni dosya oluştur ve yaz
+f.create("deneme/not.txt")
+d = f.open("deneme/not.txt", "w")
+d.write("Merhaba dünya\n")
+d.write("İkinci satır: ğüşıöç\n")
+d.close()
+
+// 2) Sona ekle (a veya add)
+d = f.open("deneme/not.txt", "add")
+d.write("Eklenen satır\n")
+d.close()
+
+// 3) Oku
+d = f.open("deneme/not.txt", "r", "UTF-8")
+log(d.readline())
+satirlar = d.lines()
+log("kalan satır sayısı: ", len(satirlar), " -> ", satirlar[0])
+d.close()
+log(f.read("deneme/not.txt"))
+
+// 4) Türkçe Windows dosyası (ISO-8859-9) yaz ve geri oku
+f.write("deneme/eski.txt", "ŞİĞ ışğ", "ISO-8859-9")
+log("bayt sayısı: ", f.size("deneme/eski.txt"))
+log(f.read("deneme/eski.txt", "ISO-8859-9"))
+
+// 5) Bayt modu
+b = f.open("deneme/veri.bin", "wb")
+b.write([72, 105, 33])
+b.close()
+b = f.open("deneme/veri.bin", "rb")
+log(b.read())
+b.close()
+
+// 6) Listele, zipla, sil
+log(f.list("deneme"))
+f.delete("deneme.zip")          // eski zip varsa sil
+zipdosya = f.zip("deneme")
+log("zip: ", zipdosya, " var mı: ", f.exists(zipdosya))
+log("silindi: ", f.delete("deneme/veri.bin"))
+log(f.list("deneme"))

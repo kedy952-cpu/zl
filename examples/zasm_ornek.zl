@@ -1,0 +1,7 @@
+// Bir ZL kodunun assembly karşılığını görmek (import gerekmez)
+kod = "x = 1 + 2
+log(x)"
+cikti = zasm(kod)
+log(cikti)
+
+// bir dosyanın assembly'si:  log(zasm_file("program.zl"))

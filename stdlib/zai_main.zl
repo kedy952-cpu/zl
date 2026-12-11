@@ -1,0 +1,1020 @@
+// =====================================================================
+//  zai — beginner friendly AI library, written in ZL
+//
+//    m = zai.createmodel("isim", "auto")          // sayı / sınıf modeli
+//    zai.train(m, x, y, 1000)                     // x: sayılar, y: sayı veya etiket
+//    zai.predict(m, 10)
+//
+//    gpt = zai.createmodel("yazar", "llm")        // küçük GPT (transformer)
+//    zai.trainllm(gpt, "metin.txt", 500)          // dosyadan eğit
+//    zai.generate(gpt, "Bir varmış", 200)
+//    zai.chat(gpt, "Merhaba!", "Sen kibar bir asistansın.")
+//
+//    zai.hf.search("turkish")                     // Hugging Face'te veri ara
+//    dosya = zai.hf.text("kullanici/veri", 2000)  // satırları indir -> dosya
+//
+//  Training always shuffles the data: every step uses a new random batch.
+// =====================================================================
+
+// ---------------------------------------------------------------------
+//  GPT: a small transformer language model
+// ---------------------------------------------------------------------
+module ZaiGPT {
+    __construct__(self, name) {
+        self.name = name
+        self.type = "llm"
+        self.V = 0
+        self.T = 64
+        self.C = 64
+        self.L = 2
+        self.NH = 4
+        self.batch = 8
+        self.steps = 0
+        self.built = false
+        self.tok = None
+        self.lr = 0.003
+        self.history = ""
+        self.system = ""
+    }
+
+    // change the size before training: context (tokens), dim, layers, heads
+    void config(self, context = 64, dim = 64, layers = 2, heads = 4, batch = 8) {
+        if (self.built) {
+            log("[zai] config must be set before the first training")
+            return
+        }
+        if (dim % heads != 0) {
+            log("[zai] dim must be divisible by heads, keeping ", self.C, "/", self.NH)
+            return
+        }
+        self.T = context
+        self.C = dim
+        self.L = layers
+        self.NH = heads
+        self.batch = batch
+    }
+
+    int nparams(self) {
+        int V = self.V
+        int C = self.C
+        return V * C + self.T * C + self.L * (12 * C * C + 13 * C) + 2 * C
+    }
+
+    // where layer l's weights start
+    int layer_base(self, l) {
+        int C = self.C
+        return self.V * C + self.T * C + l * (12 * C * C + 13 * C)
+    }
+
+    // offsets of all activations for a batch of B rows of T tokens
+    ints layout(self, B, T) {
+        int C = self.C
+        int V = self.V
+        int NH = self.NH
+        int L = self.L
+        int BT = B * T
+        ao = ints(L * 16 + 8)
+        int w = 0
+        ao[L * 16] = w
+        w = w + BT * C
+        for (l = 0; l < L; l++) {
+            int k = l * 16
+            ao[k] = w
+            w = w + BT * C
+            ao[k + 1] = w
+            w = w + BT
+            ao[k + 2] = w
+            w = w + BT
+            ao[k + 3] = w
+            w = w + BT * 3 * C
+            ao[k + 4] = w
+            w = w + BT * C
+            ao[k + 5] = w
+            w = w + B * NH * T * T
+            ao[k + 6] = w
+            w = w + B * NH * T * T
+            ao[k + 7] = w
+            w = w + BT * C
+            ao[k + 8] = w
+            w = w + BT * C
+            ao[k + 9] = w
+            w = w + BT * C
+            ao[k + 10] = w
+            w = w + BT
+            ao[k + 11] = w
+            w = w + BT
+            ao[k + 12] = w
+            w = w + BT * 4 * C
+            ao[k + 13] = w
+            w = w + BT * 4 * C
+            ao[k + 14] = w
+            w = w + BT * C
+            ao[k + 15] = w
+            w = w + BT * C
+        }
+        int g = L * 16
+        ao[g + 1] = w
+        w = w + BT * C
+        ao[g + 2] = w
+        w = w + BT
+        ao[g + 3] = w
+        w = w + BT
+        ao[g + 4] = w
+        w = w + BT * V
+        ao[g + 5] = w
+        w = w + BT * V
+        ao[g + 6] = w
+        return ao
+    }
+
+    void build(self, tok) {
+        self.tok = tok
+        self.V = tok.size()
+        int n = self.nparams()
+        int C = self.C
+        p = floats(n)
+        zk_init(p, 0, n, 0.02)
+        for (l = 0; l < self.L; l++) {
+            int b = self.layer_base(l)
+            zk_fill(p, b, C, 1.0)
+            zk_fill(p, b + C, C, 0.0)
+            zk_fill(p, b + 7 * C + 4 * C * C, C, 1.0)
+            zk_fill(p, b + 8 * C + 4 * C * C, C, 0.0)
+        }
+        int lnf = self.layer_base(self.L)
+        zk_fill(p, lnf, C, 1.0)
+        zk_fill(p, lnf + C, C, 0.0)
+        self.p = p
+        self.alloc_training()
+        self.built = true
+        log("[zai] GPT '", self.name, "' built: ", n, " parameters, ", self.L, " layers, dim ", C, ", ", self.NH, " heads, context ", self.T, " tokens, vocabulary ", self.V)
+    }
+
+    void alloc_training(self) {
+        int n = self.nparams()
+        self.g = floats(n)
+        self.m = floats(n)
+        self.v = floats(n)
+        self.bc1 = 1.0
+        self.bc2 = 1.0
+        ints ao = self.layout(self.batch, self.T)
+        int total = ao[self.L * 16 + 6]
+        self.acts = floats(total)
+        self.dacts = floats(total)
+        ints ai = self.layout(1, self.T)
+        self.iacts = floats(ai[self.L * 16 + 6])
+    }
+
+    // run the network; returns the loss when targets are given
+    float forward(self, acts, inp, targets, B, T, want_loss) {
+        floats a = acts
+        ints ids = inp
+        floats p = self.p
+        int C = self.C
+        int V = self.V
+        int L = self.L
+        int NH = self.NH
+        int BT = B * T
+        ints ao = self.layout(B, T)
+        int g = L * 16
+        zk_embed(a, ao[g], ids, p, 0, V * C, B, T, C)
+        int res = ao[g]
+        for (l = 0; l < L; l++) {
+            int k = l * 16
+            int pb = self.layer_base(l)
+            zk_layernorm(a, ao[k], a, ao[k + 1], a, ao[k + 2], a, res, p, pb, pb + C, BT, C)
+            zk_matmul(a, ao[k + 3], a, ao[k], p, pb + 2 * C, pb + 2 * C + 3 * C * C, true, BT, C, 3 * C)
+            zk_attention(a, ao[k + 4], a, ao[k + 5], a, ao[k + 6], a, ao[k + 3], B, T, C, NH)
+            zk_matmul(a, ao[k + 7], a, ao[k + 4], p, pb + 5 * C + 3 * C * C, pb + 5 * C + 4 * C * C, true, BT, C, C)
+            zk_add(a, ao[k + 8], a, res, a, ao[k + 7], BT * C)
+            zk_layernorm(a, ao[k + 9], a, ao[k + 10], a, ao[k + 11], a, ao[k + 8], p, pb + 6 * C + 4 * C * C, pb + 7 * C + 4 * C * C, BT, C)
+            zk_matmul(a, ao[k + 12], a, ao[k + 9], p, pb + 8 * C + 4 * C * C, pb + 8 * C + 8 * C * C, true, BT, C, 4 * C)
+            zk_gelu(a, ao[k + 13], a, ao[k + 12], BT * 4 * C)
+            zk_matmul(a, ao[k + 14], a, ao[k + 13], p, pb + 12 * C + 8 * C * C, pb + 12 * C + 12 * C * C, true, BT, 4 * C, C)
+            zk_add(a, ao[k + 15], a, ao[k + 8], a, ao[k + 14], BT * C)
+            res = ao[k + 15]
+        }
+        int lnf = self.layer_base(L)
+        zk_layernorm(a, ao[g + 1], a, ao[g + 2], a, ao[g + 3], a, res, p, lnf, lnf + C, BT, C)
+        zk_matmul(a, ao[g + 4], a, ao[g + 1], p, 0, 0, false, BT, C, V)
+        if (!want_loss) { return 0.0 }
+        zk_softmax(a, ao[g + 5], a, ao[g + 4], BT, V)
+        ints tg = targets
+        return zk_loss(a, ao[g + 5], tg, BT, V)
+    }
+
+    void backward(self, inp, targets, B, T) {
+        floats a = self.acts
+        floats d = self.dacts
+        floats p = self.p
+        floats dp = self.g
+        ints ids = inp
+        ints tg = targets
+        int C = self.C
+        int V = self.V
+        int L = self.L
+        int NH = self.NH
+        int BT = B * T
+        ints ao = self.layout(B, T)
+        int g = L * 16
+        zk_zero(d, 0, len(d))
+        zk_zero(dp, 0, len(dp))
+        zk_loss_back(d, ao[g + 4], a, ao[g + 5], tg, BT, V)
+        zk_matmul_back(d, ao[g + 1], dp, 0, 0, false, d, ao[g + 4], a, ao[g + 1], p, 0, BT, C, V)
+        int last = ao[g]
+        if (L > 0) { last = ao[(L - 1) * 16 + 15] }
+        int lnf = self.layer_base(L)
+        zk_layernorm_back(d, last, dp, lnf, lnf + C, d, ao[g + 1], a, last, p, lnf, a, ao[g + 2], a, ao[g + 3], BT, C)
+        for (l = L - 1; l >= 0; l--) {
+            int k = l * 16
+            int pb = self.layer_base(l)
+            int res = ao[g]
+            if (l > 0) { res = ao[(l - 1) * 16 + 15] }
+            zk_add_back(d, ao[k + 8], d, ao[k + 14], d, ao[k + 15], BT * C)
+            zk_matmul_back(d, ao[k + 13], dp, pb + 12 * C + 8 * C * C, pb + 12 * C + 12 * C * C, true, d, ao[k + 14], a, ao[k + 13], p, pb + 12 * C + 8 * C * C, BT, 4 * C, C)
+            zk_gelu_back(d, ao[k + 12], a, ao[k + 12], d, ao[k + 13], BT * 4 * C)
+            zk_matmul_back(d, ao[k + 9], dp, pb + 8 * C + 4 * C * C, pb + 8 * C + 8 * C * C, true, d, ao[k + 12], a, ao[k + 9], p, pb + 8 * C + 4 * C * C, BT, C, 4 * C)
+            zk_layernorm_back(d, ao[k + 8], dp, pb + 6 * C + 4 * C * C, pb + 7 * C + 4 * C * C, d, ao[k + 9], a, ao[k + 8], p, pb + 6 * C + 4 * C * C, a, ao[k + 10], a, ao[k + 11], BT, C)
+            zk_add_back(d, res, d, ao[k + 7], d, ao[k + 8], BT * C)
+            zk_matmul_back(d, ao[k + 4], dp, pb + 5 * C + 3 * C * C, pb + 5 * C + 4 * C * C, true, d, ao[k + 7], a, ao[k + 4], p, pb + 5 * C + 3 * C * C, BT, C, C)
+            zk_attention_back(d, ao[k + 3], d, ao[k + 5], d, ao[k + 6], d, ao[k + 4], a, ao[k + 3], a, ao[k + 6], B, T, C, NH)
+            zk_matmul_back(d, ao[k], dp, pb + 2 * C, pb + 2 * C + 3 * C * C, true, d, ao[k + 3], a, ao[k], p, pb + 2 * C, BT, C, 3 * C)
+            zk_layernorm_back(d, res, dp, pb, pb + C, d, ao[k], a, res, p, pb, a, ao[k + 1], a, ao[k + 2], BT, C)
+        }
+        zk_embed_back(dp, 0, V * C, d, ao[g], ids, B, T, C)
+    }
+
+    // train on a file; the data is shuffled: every step takes a new random batch
+    float trainfile(self, path, steps = 500, tok = None, vocab = 512) {
+        if (!f.exists(path)) {
+            log("[zai] file not found: ", path)
+            return -1.0
+        }
+        text = f.read(path)
+        if (!self.built) {
+            if (tok == None) {
+                tok = ZaiTokenizer()
+                tok.add_special("<|system|>")
+                tok.add_special("<|user|>")
+                tok.add_special("<|assistant|>")
+                tok.add_special("<|end|>")
+                tok.train(text, vocab)
+            }
+            self.build(tok)
+        }
+        ints data = self.tok.encode(text)
+        int T = self.T
+        int B = self.batch
+        int n = len(data)
+        if (n < T + 2) {
+            log("[zai] the file is too short: it needs at least ", T + 2, " tokens, it has ", n)
+            return -1.0
+        }
+        int starts = n - T - 1
+        order = ints(starts)
+        zk_shuffle(order, starts)
+        int pos = 0
+        inp = ints(B * T)
+        tg = ints(B * T)
+        floats p = self.p
+        floats g = self.g
+        floats m = self.m
+        floats v = self.v
+        int np = len(p)
+        float loss = 0.0
+        float avg = 0.0
+        int every = steps / 10
+        if (every < 1) { every = 1 }
+        log("[zai] training '", self.name, "' on ", n, " tokens for ", steps, " steps (batch ", B, " x ", T, ")")
+        for (s = 1; s <= steps; s++) {
+            for (b = 0; b < B; b++) {
+                if (pos >= starts) {
+                    zk_shuffle(order, starts)
+                    pos = 0
+                }
+                zk_window(inp, tg, b * T, data, order[pos], T)
+                pos += 1
+            }
+            loss = self.forward(self.acts, inp, tg, B, T, true)
+            self.backward(inp, tg, B, T)
+            zk_clip(g, np, 1.0)
+            self.steps = self.steps + 1
+            self.bc1 = self.bc1 * 0.9
+            self.bc2 = self.bc2 * 0.999
+            float lr = self.lr
+            if (s < 20) { lr = lr * s / 20 }
+            zk_adamw(p, g, m, v, np, lr, 0.0, self.bc1, self.bc2)
+            avg = avg + loss
+            if (s % every == 0 || s == steps) {
+                int cnt = every
+                if (s % every != 0) { cnt = s % every }
+                log("[zai] step ", s, "/", steps, "  loss: ", avg / cnt)
+                avg = 0.0
+            }
+        }
+        return loss
+    }
+
+    // continue a text; stops early at <|end|>
+    string generate(self, prompt = "", length = 200, temperature = 0.8) {
+        if (!self.built) {
+            log("[zai] train the model first (zai.trainllm)")
+            return ""
+        }
+        ints start = self.tok.encode(prompt)
+        int T = self.T
+        int V = self.V
+        int n0 = len(start)
+        ids = ints(n0 + length)
+        for (i = 0; i < n0; i++) { ids[i] = start[i] }
+        int n = n0
+        window = ints(T)
+        banned = ints(V)
+        int stop = self.tok.id("<|end|>")
+        for (k = 0; k < len(self.tok.specials); k++) {
+            int sid = self.tok.id(self.tok.specials[k])
+            if (sid >= 0 && sid != stop) { banned[sid] = 1 }
+        }
+        float temp = temperature
+        int L = self.L
+        for (step = 0; step < length; step++) {
+            int from = n - T
+            if (from < 0) { from = 0 }
+            int cnt = n - from
+            if (cnt < 1) {
+                window[0] = 0
+                cnt = 1
+            } else {
+                for (i = 0; i < cnt; i++) { window[i] = ids[from + i] }
+            }
+            self.forward(self.iacts, window, window, 1, cnt, false)
+            floats a = self.iacts
+            ints ao = self.layout(1, cnt)
+            int next = zk_sample(a, ao[L * 16 + 4] + (cnt - 1) * V, V, temp, banned)
+            if (next == stop) { break }
+            ids[n] = next
+            n += 1
+        }
+        out = ints(n - n0)
+        for (i = n0; i < n; i++) { out[i - n0] = ids[i] }
+        return prompt + self.tok.decode(out)
+    }
+
+    // chat with the chat format the model was trained on
+    string chat(self, message, system = "") {
+        sys = system
+        if (sys == "") { sys = self.system }
+        prompt = ""
+        if (self.history == "" && sys != "") { prompt = "<|system|>" + sys + "<|end|>\n" }
+        prompt = self.history + prompt + "<|user|>" + message + "<|end|>\n<|assistant|>"
+        full = self.generate(prompt, 200, 0.7)
+        reply = replace(full, prompt, "")
+        self.history = prompt + reply + "<|end|>\n"
+        return reply
+    }
+
+    void reset(self) { self.history = "" }
+
+    void save(self, path) {
+        if (!self.built) {
+            log("[zai] nothing to save: the model is not trained yet")
+            return
+        }
+        ints tk = self.tok.pack()
+        floats p = self.p
+        int np = len(p)
+        int nt = len(tk)
+        out = floats(10 + nt + np)
+        out[0] = 5161.0
+        out[1] = 1.0
+        out[2] = self.T
+        out[3] = self.C
+        out[4] = self.L
+        out[5] = self.NH
+        out[6] = self.steps
+        out[7] = nt
+        out[8] = np
+        out[9] = self.batch
+        for (i = 0; i < nt; i++) { out[10 + i] = tk[i] }
+        for (i = 0; i < np; i++) { out[10 + nt + i] = p[i] }
+        f.savearray(path, out)
+        log("[zai] saved: ", path)
+    }
+
+    void load_from(self, data) {
+        floats q = data
+        self.T = int(q[2])
+        self.C = int(q[3])
+        self.L = int(q[4])
+        self.NH = int(q[5])
+        self.steps = int(q[6])
+        int nt = int(q[7])
+        int np = int(q[8])
+        self.batch = int(q[9])
+        tk = ints(nt)
+        for (i = 0; i < nt; i++) { tk[i] = int(q[10 + i]) }
+        tok = ZaiTokenizer()
+        tok.unpack(tk)
+        self.tok = tok
+        self.V = tok.size()
+        p = floats(np)
+        for (i = 0; i < np; i++) { p[i] = q[10 + nt + i] }
+        self.p = p
+        self.alloc_training()
+        self.built = true
+    }
+
+    void info(self) {
+        log("--- zai model: ", self.name, " ---")
+        log(" type: llm (GPT transformer)")
+        if (!self.built) {
+            log(" not trained yet")
+            return
+        }
+        log(" parameters: ", self.nparams())
+        log(" layers: ", self.L, ", dim: ", self.C, ", heads: ", self.NH, ", context: ", self.T, " tokens")
+        log(" vocabulary: ", self.V, " tokens, trained steps: ", self.steps)
+    }
+}
+
+// ---------------------------------------------------------------------
+//  Classic models: numbers in, numbers or labels out
+// ---------------------------------------------------------------------
+
+// rows of x / y -> flat floats (each sample has D values)
+module ZaiNet {
+    __construct__(self, name, kind) {
+        self.name = name
+        self.type = kind
+        self.built = false
+        self.classify = false
+        self.labels = []
+        self.steps = 0
+    }
+
+    int width(self, item) {
+        if (typeof(item) == "array") { return len(item) }
+        return 1
+    }
+
+    floats flatten(self, rows, D) {
+        int N = len(rows)
+        out = floats(N * D)
+        for (n = 0; n < N; n++) {
+            r = rows[n]
+            if (typeof(r) == "array") {
+                for (j = 0; j < D; j++) { out[n * D + j] = float(r[j]) }
+            } else {
+                out[n * D] = float(r)
+            }
+        }
+        return out
+    }
+
+    void build(self, D_in, D_out) {
+        self.D_in = D_in
+        self.D_out = D_out
+        sizes = [D_in, D_out]
+        if (self.type == "nn") { sizes = [D_in, 32, 32, D_out] }
+        self.sizes = sizes
+        int total = 0
+        for (k = 0; k + 1 < len(sizes); k++) { total = total + sizes[k] * sizes[k + 1] + sizes[k + 1] }
+        p = floats(total)
+        int o = 0
+        for (k = 0; k + 1 < len(sizes); k++) {
+            int a = sizes[k]
+            int b = sizes[k + 1]
+            zk_init(p, o, a * b, sqrt(1.0 / a))
+            o = o + a * b + b
+        }
+        self.p = p
+        self.g = floats(total)
+        self.m = floats(total)
+        self.v = floats(total)
+        self.bc1 = 1.0
+        self.bc2 = 1.0
+        self.built = true
+        log("[zai] '", self.name, "' built: ", D_in, " inputs -> ", D_out, " outputs, ", total, " parameters (", self.type, ")")
+    }
+
+    // run a batch; acts holds every layer output one after another
+    void forward(self, acts, B) {
+        floats a = acts
+        floats p = self.p
+        sizes = self.sizes
+        int o = 0
+        int at = 0
+        int nl = len(sizes) - 1
+        for (k = 0; k < nl; k++) {
+            int ni = sizes[k]
+            int no = sizes[k + 1]
+            int nx = at + B * ni
+            zk_matmul(a, nx, a, at, p, o, o + ni * no, true, B, ni, no)
+            if (k + 1 < nl) { zk_tanh(a, nx, a, nx, B * no) }
+            at = nx
+            o = o + ni * no + no
+        }
+    }
+
+    int acts_size(self, B) {
+        sizes = self.sizes
+        int t = 0
+        for (k = 0; k < len(sizes); k++) { t = t + B * sizes[k] }
+        return t
+    }
+
+    int out_offset(self, B) {
+        sizes = self.sizes
+        int t = 0
+        for (k = 0; k + 1 < len(sizes); k++) { t = t + B * sizes[k] }
+        return t
+    }
+
+    void backward(self, acts, dacts, B) {
+        floats a = acts
+        floats d = dacts
+        floats p = self.p
+        floats dp = self.g
+        sizes = self.sizes
+        int nl = len(sizes) - 1
+        zk_zero(dp, 0, len(dp))
+        int o = len(p)
+        int at = self.out_offset(B)
+        for (k = nl - 1; k >= 0; k--) {
+            int ni = sizes[k]
+            int no = sizes[k + 1]
+            int prev = at - B * ni
+            o = o - ni * no - no
+            if (k + 1 < nl) {
+                // undo tanh in place: d *= (1 - y^2)
+                tmp = floats(B * no)
+                zk_tanh_back(tmp, 0, a, at, d, at, B * no)
+                for (i = 0; i < B * no; i++) { d[at + i] = tmp[i] }
+            }
+            zk_zero(d, prev, B * ni)
+            zk_matmul_back(d, prev, dp, o, o + ni * no, true, d, at, a, prev, p, o, B, ni, no)
+            at = prev
+        }
+    }
+
+    float train(self, x, y, steps = 1000) {
+        int N = len(x)
+        if (N == 0 || N != len(y)) {
+            log("[zai] train: x and y need the same number of items")
+            return -1.0
+        }
+        int D_in = self.width(x[0])
+        bool cls = typeof(y[0]) == "string"
+        if (!self.built) {
+            self.classify = cls
+            if (cls) {
+                for (i = 0; i < N; i++) {
+                    found = false
+                    for (j = 0; j < len(self.labels); j++) {
+                        if (self.labels[j] == y[i]) { found = true }
+                    }
+                    if (!found) { self.labels.add(y[i]) }
+                }
+                self.build(D_in, len(self.labels))
+            } else {
+                self.build(D_in, self.width(y[0]))
+            }
+        }
+        int D_out = self.D_out
+        floats X = self.flatten(x, D_in)
+        // normalize inputs (and outputs for regression) so training is stable
+        if (self.steps == 0) {
+            self.xm = floats(D_in)
+            self.xs = floats(D_in)
+            zk_stats(X, N, D_in, self.xm, self.xs)
+        }
+        zk_normalize(X, N, D_in, self.xm, self.xs)
+        Y = floats(N * D_out)
+        labels = ints(N)
+        if (cls) {
+            for (i = 0; i < N; i++) {
+                for (j = 0; j < len(self.labels); j++) {
+                    if (self.labels[j] == y[i]) { labels[i] = j }
+                }
+            }
+        } else {
+            Y = self.flatten(y, D_out)
+            if (self.steps == 0) {
+                self.ym = floats(D_out)
+                self.ys = floats(D_out)
+                zk_stats(Y, N, D_out, self.ym, self.ys)
+            }
+            zk_normalize(Y, N, D_out, self.ym, self.ys)
+        }
+        int B = 32
+        if (N < B) { B = N }
+        acts = floats(self.acts_size(B))
+        dacts = floats(self.acts_size(B))
+        floats a = acts
+        floats d = dacts
+        order = ints(N)
+        zk_shuffle(order, N)
+        rows = ints(B)
+        int pos = 0
+        int at = self.out_offset(B)
+        floats p = self.p
+        floats g = self.g
+        floats m = self.m
+        floats v = self.v
+        int np = len(p)
+        float lr = 0.01
+        if (self.type == "linear") { lr = 0.05 }
+        float loss = 0.0
+        int every = steps / 10
+        if (every < 1) { every = 1 }
+        for (s = 1; s <= steps; s++) {
+            // a new shuffled batch every step
+            for (b = 0; b < B; b++) {
+                if (pos >= N) {
+                    zk_shuffle(order, N)
+                    pos = 0
+                }
+                rows[b] = order[pos]
+                pos += 1
+            }
+            zk_gather(a, 0, X, rows, B, D_in)
+            self.forward(acts, B)
+            if (cls) {
+                zk_softmax(d, at, a, at, B, D_out)
+                tg = ints(B)
+                for (b = 0; b < B; b++) { tg[b] = labels[rows[b]] }
+                loss = zk_loss(d, at, tg, B, D_out)
+                floats probs = copy(d)
+                zk_zero(d, at, B * D_out)
+                zk_loss_back(d, at, probs, at, tg, B, D_out)
+            } else {
+                loss = zk_mse(a, at, Y, rows, B, D_out)
+                zk_mse_back(d, at, a, at, Y, rows, B, D_out)
+            }
+            self.backward(acts, dacts, B)
+            self.steps = self.steps + 1
+            self.bc1 = self.bc1 * 0.9
+            self.bc2 = self.bc2 * 0.999
+            zk_adamw(p, g, m, v, np, lr, 0.0, self.bc1, self.bc2)
+            if (s % every == 0 || s == steps) { log("[zai] step ", s, "/", steps, "  loss: ", loss) }
+        }
+        return loss
+    }
+
+    any predict_one(self, item) {
+        int D_in = self.D_in
+        int D_out = self.D_out
+        one = [item]
+        floats X = self.flatten(one, D_in)
+        zk_normalize(X, 1, D_in, self.xm, self.xs)
+        acts = floats(self.acts_size(1))
+        floats a = acts
+        for (j = 0; j < D_in; j++) { a[j] = X[j] }
+        self.forward(acts, 1)
+        int at = self.out_offset(1)
+        if (self.classify) {
+            int best = 0
+            for (j = 1; j < D_out; j++) {
+                if (a[at + j] > a[at + best]) { best = j }
+            }
+            return self.labels[best]
+        }
+        floats ym = self.ym
+        floats ys = self.ys
+        if (D_out == 1) { return a[at] * ys[0] + ym[0] }
+        out = []
+        for (j = 0; j < D_out; j++) { out.add(a[at + j] * ys[j] + ym[j]) }
+        return out
+    }
+
+    any predict(self, x) {
+        if (!self.built) {
+            log("[zai] train the model first (zai.train)")
+            return None
+        }
+        if (typeof(x) == "array") {
+            many = false
+            if (len(x) > 0 && typeof(x[0]) == "array") { many = true }
+            if (self.D_in == 1 && len(x) != 1) { many = true }
+            if (many) {
+                out = []
+                for (item in x) { out.add(self.predict_one(item)) }
+                return out
+            }
+        }
+        return self.predict_one(x)
+    }
+
+    void info(self) {
+        log("--- zai model: ", self.name, " ---")
+        log(" type: ", self.type)
+        if (!self.built) {
+            log(" not trained yet")
+            return
+        }
+        log(" inputs: ", self.D_in, ", outputs: ", self.D_out, ", parameters: ", len(self.p), ", trained steps: ", self.steps)
+        if (self.classify) { log(" classes: ", self.labels) }
+    }
+}
+
+void zk_stats(floats X, int N, int D, floats mean, floats sd) {
+    for (j = 0; j < D; j++) {
+        m = 0.0
+        for (n = 0; n < N; n++) { m = m + X[n * D + j] }
+        m = m / N
+        v = 0.0
+        for (n = 0; n < N; n++) {
+            e = X[n * D + j] - m
+            v = v + e * e
+        }
+        s = sqrt(v / N)
+        if (s < 0.000001) { s = 1.0 }
+        mean[j] = m
+        sd[j] = s
+    }
+}
+
+void zk_normalize(floats X, int N, int D, floats mean, floats sd) {
+    for (n = 0; n < N; n++) {
+        for (j = 0; j < D; j++) { X[n * D + j] = (X[n * D + j] - mean[j]) / sd[j] }
+    }
+}
+
+void zk_gather(floats out, int oo, floats X, ints rows, int B, int D) {
+    for (b = 0; b < B; b++) {
+        for (j = 0; j < D; j++) { out[oo + b * D + j] = X[rows[b] * D + j] }
+    }
+}
+
+// ---------------------------------------------------------------------
+//  Hugging Face: search, list files, download, fetch text rows
+// ---------------------------------------------------------------------
+module ZaiHF {
+    __construct__(self) {
+        self.folder = zargv_home() + "/.zl/hf"
+    }
+
+    string curl(self, url) {
+        auth = ""
+        token = __zargv_env("HF_TOKEN", "")
+        if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
+        return system.exec("curl -sL --max-time 60" + auth + " '" + url + "'")
+    }
+
+    string unescape(self, s) {
+        out = replace(s, "\\\"", "\"")
+        out = replace(out, "\\n", "\n")
+        out = replace(out, "\\t", "\t")
+        out = replace(out, "\\/", "/")
+        for (code in __re_find_all(out, "\\\\u[0-9a-fA-F]{4}")) {
+            out = replace(out, code, chr(int("0x" + substr(code, 2))))
+        }
+        return replace(out, "\\\\", "\\")
+    }
+
+    // search datasets (or models with kind = "models"); returns a list of repo names
+    array search(self, query, kind = "datasets", limit = 20) {
+        q = replace(query, " ", "%20")
+        body = self.curl("https://huggingface.co/api/" + kind + "?search=" + q + "&limit=" + string(limit))
+        names = []
+        for (m in __re_find_all(body, "\"id\":\"[^\"]+\"")) { names.add(substr(m, 6, len(m) - 1)) }
+        if (len(names) == 0) { log("[zai] nothing found for '", query, "' (no internet, or no results)") }
+        return names
+    }
+
+    // files of a repo
+    array files(self, repo, kind = "datasets") {
+        base = "https://huggingface.co/api/" + kind + "/" + repo + "/tree/main?recursive=true"
+        if (kind == "models") { base = "https://huggingface.co/api/models/" + repo + "/tree/main?recursive=true" }
+        body = self.curl(base)
+        names = []
+        for (m in __re_find_all(body, "\"type\":\"file\"[^}]*?\"path\":\"[^\"]+\"")) {
+            found = __re_groups(m, "\"path\":\"([^\"]+)\"")
+            if (len(found) > 0) { names.add(found[0]) }
+        }
+        if (len(names) == 0) { log("[zai] no files found in ", repo, " (check the name, or set HF_TOKEN for private repos)") }
+        return names
+    }
+
+    // download one file; returns the local path
+    string download(self, repo, file, kind = "datasets") {
+        url = "https://huggingface.co/datasets/" + repo + "/resolve/main/" + file
+        if (kind == "models") { url = "https://huggingface.co/" + repo + "/resolve/main/" + file }
+        local = self.folder + "/" + replace(repo, "/", "__") + "/" + file
+        f.mkdir(__re_replace(local, "/[^/]*$", ""))
+        if (f.exists(local)) { return local }
+        auth = ""
+        token = __zargv_env("HF_TOKEN", "")
+        if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
+        system.exec("curl -sfL --max-time 600" + auth + " -o '" + local + "' '" + url + "'")
+        if (!f.exists(local)) {
+            log("[zai] download failed: ", repo, "/", file)
+            return ""
+        }
+        log("[zai] downloaded: ", local, " (", f.size(local), " bytes)")
+        return local
+    }
+
+    // fetch text rows of any dataset (Hugging Face converts them for us),
+    // save them into a .txt file and return its path -> ready for training
+    string text(self, repo, rows = 1000, column = "", split = "train", config = "default") {
+        local = self.folder + "/" + replace(repo, "/", "__") + "_" + split + "_" + string(rows) + ".txt"
+        f.mkdir(self.folder)
+        if (f.exists(local)) { return local }
+        all = ""
+        got = 0
+        offset = 0
+        while (got < rows) {
+            n = rows - got
+            if (n > 100) { n = 100 }
+            url = "https://datasets-server.huggingface.co/rows?dataset=" + repo + "&config=" + config + "&split=" + split + "&offset=" + string(offset) + "&length=" + string(n)
+            body = self.curl(url)
+            parts = __re_split(body, "\"row_idx\":")
+            if (len(parts) < 2) {
+                if (got == 0) { log("[zai] could not read rows of ", repo, ": ", substr(body, 0, 200)) }
+                break
+            }
+            for (k = 1; k < len(parts); k++) {
+                row = parts[k]
+                line = ""
+                pattern = "\"[A-Za-z_0-9]+\":\"((?:[^\"\\\\]|\\\\.)*)\""
+                if (column != "") { pattern = "\"" + column + "\":\"((?:[^\"\\\\]|\\\\.)*)\"" }
+                for (field in __re_find_all(row, pattern)) {
+                    value = __re_groups(field, pattern)
+                    if (len(value) > 0) { line = line + self.unescape(value[0]) + "\n" }
+                }
+                all = all + line
+                got += 1
+            }
+            offset = offset + n
+        }
+        if (got == 0) { return "" }
+        f.write(local, all)
+        log("[zai] saved ", got, " rows of ", repo, " -> ", local)
+        return local
+    }
+}
+
+string zargv_home() {
+    return __zargv_env("HOME", ".")
+}
+
+// ---------------------------------------------------------------------
+//  Ollama: talk to a real local LLM (needs Ollama running)
+// ---------------------------------------------------------------------
+module ZaiOllama {
+    __construct__(self, name) {
+        self.name = name
+        self.type = "ollama"
+        self.system = ""
+    }
+
+    string esc(self, s) {
+        out = replace(s, "\\", "\\\\")
+        out = replace(out, "\"", "\\\"")
+        out = replace(out, "\n", "\\n")
+        out = replace(out, "\t", "\\t")
+        return replace(out, "'", "'\\''")
+    }
+
+    string ask(self, prompt, instructions = "") {
+        sys = instructions
+        if (sys == "") { sys = self.system }
+        url = __zargv_env("ZAI_OLLAMA_URL", "http://localhost:11434") + "/api/generate"
+        body = "{\"model\":\"" + self.esc(self.name) + "\",\"prompt\":\"" + self.esc(prompt) + "\",\"system\":\"" + self.esc(sys) + "\",\"stream\":false}"
+        answer = system.exec("curl -s --max-time 300 '" + url + "' -d '" + body + "'")
+        found = __re_groups(answer, "\"response\":\"((?:[^\"\\\\]|\\\\.)*)\"")
+        if (len(found) == 0) {
+            if (answer == "") { log("[zai] Ollama is not answering. Start it with: ollama serve") }
+            else { log("[zai] Ollama: ", answer) }
+            return ""
+        }
+        return zai.hf.unescape(found[0])
+    }
+
+    string generate(self, prompt = "", length = 200, temperature = 0.8) { return self.ask(prompt) }
+    string chat(self, message, system = "") { return self.ask(message, system) }
+    void info(self) { log("--- zai model: ", self.name, " (ollama) ---") }
+}
+
+// ---------------------------------------------------------------------
+//  zai: the friendly front door
+// ---------------------------------------------------------------------
+module zai {
+    __construct__(self) {
+        self.model = None
+        self.hf = ZaiHF()
+    }
+
+    // types: "auto", "linear", "nn", "llm" (GPT), "ollama"
+    any createmodel(self, name, kind = "auto") {
+        k = kind
+        if (k == "gpt" || k == "transformer" || k == "dil") { k = "llm" }
+        if (k == "llm") { return ZaiGPT(name) }
+        if (k == "ollama") { return ZaiOllama(name) }
+        if (k == "auto" || k == "linear" || k == "nn") { return ZaiNet(name, k) }
+        log("[zai] unknown model type '", kind, "'. Choose: auto, linear, nn, llm, ollama")
+        return ZaiNet(name, "auto")
+    }
+
+    any default_model(self) {
+        if (self.model == None) { self.model = ZaiNet("default", "auto") }
+        return self.model
+    }
+
+    // zai.train(x, y)  or  zai.train(model, x, y, steps)
+    any train(self, a, b, c = None, d = None) {
+        if (typeof(a) == "ZaiNet") {
+            steps = 1000
+            if (d != None) { steps = d }
+            return self.train_net(a, b, c, steps)
+        }
+        steps = 1000
+        if (c != None) { steps = c }
+        return self.train_net(self.default_model(), a, b, steps)
+    }
+
+    // auto: try a straight line first, switch to a neural network when needed
+    any train_net(self, m, x, y, steps) {
+        if (m.type != "auto" || m.built) { return m.train(x, y, steps) }
+        if (typeof(y[0]) != "string") {
+            m.type = "linear"
+            loss = m.train(x, y, steps)
+            if (loss < 0.001) {
+                log("[zai] the data is linear, a linear model is enough")
+                return loss
+            }
+            log("[zai] the data is not linear, switching to a neural network (nn)")
+            m.built = false
+            m.steps = 0
+        }
+        m.type = "nn"
+        return m.train(x, y, steps)
+    }
+
+    any predict(self, a, b = None) {
+        if (typeof(a) == "ZaiNet") { return a.predict(b) }
+        return self.default_model().predict(a)
+    }
+
+    // train a language model from a text file (chat files use <|user|> ... <|end|>)
+    any trainllm(self, model, file, steps = 500, tokenizer = None) {
+        if (typeof(model) != "ZaiGPT") {
+            log("[zai] trainllm needs a model made with zai.createmodel(name, \"llm\")")
+            return -1.0
+        }
+        return model.trainfile(file, steps, tokenizer)
+    }
+
+    any trainchat(self, model, file, steps = 500) { return self.trainllm(model, file, steps) }
+
+    string generate(self, model, prompt = "", length = 200, temperature = 0.8) {
+        return model.generate(prompt, length, temperature)
+    }
+
+    string chat(self, model, message, system = "") { return model.chat(message, system) }
+    string ask(self, model, prompt) { return model.chat(prompt) }
+
+    // tokenizers
+    any tokenizer(self) {
+        t = ZaiTokenizer()
+        t.add_special("<|system|>")
+        t.add_special("<|user|>")
+        t.add_special("<|assistant|>")
+        t.add_special("<|end|>")
+        return t
+    }
+
+    any loadtokenizer(self, path) {
+        t = ZaiTokenizer()
+        t.unpack(f.loadarray(path))
+        return t
+    }
+
+    void save(self, model, path) {
+        if (typeof(model) == "ZaiGPT") {
+            model.save(path)
+            return
+        }
+        log("[zai] save works for llm models; numbers models are quick to retrain")
+    }
+
+    any load(self, path) {
+        if (!f.exists(path)) {
+            log("[zai] file not found: ", path)
+            return None
+        }
+        data = f.loadarray(path)
+        if (len(data) < 10 || data[0] != 5161.0) {
+            log("[zai] not a zai model file: ", path)
+            return None
+        }
+        m = ZaiGPT(path)
+        m.load_from(data)
+        log("[zai] loaded: ", path)
+        return m
+    }
+
+    void info(self, model) { model.info() }
+    void seed(self, n) { seed(n) }
+}

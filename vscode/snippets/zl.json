@@ -1,0 +1,271 @@
+{
+ "if": {
+  "prefix": "if",
+  "body": [
+   "if (${1:koşul}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "if bloğu"
+ },
+ "if else": {
+  "prefix": "ifelse",
+  "body": [
+   "if (${1:koşul}) {",
+   "\t$2",
+   "} else {",
+   "\t$0",
+   "}"
+  ],
+  "description": "if / else"
+ },
+ "elif": {
+  "prefix": "elif",
+  "body": [
+   "elif (${1:koşul}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "elif"
+ },
+ "while": {
+  "prefix": "while",
+  "body": [
+   "while (${1:true}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "while döngüsü"
+ },
+ "for": {
+  "prefix": "for",
+  "body": [
+   "for (int ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "sayaçlı for"
+ },
+ "for in": {
+  "prefix": "forin",
+  "body": [
+   "for (${1:x} in ${2:liste}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "for-in döngüsü"
+ },
+ "function": {
+  "prefix": "void",
+  "body": [
+   "void ${1:isim}(${2}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "fonksiyon"
+ },
+ "typed function": {
+  "prefix": "fn",
+  "body": [
+   "${1:int} ${2:isim}(${3:int a}) {",
+   "\treturn $0",
+   "}"
+  ],
+  "description": "tipli fonksiyon"
+ },
+ "module": {
+  "prefix": "module",
+  "body": [
+   "module ${1:Isim} {",
+   "\t__construct__(self${2:, deger}) {",
+   "\t\tself.${3:deger} = ${3:deger}",
+   "\t}",
+   "",
+   "\tvoid ${4:metot}(self) {",
+   "\t\t$0",
+   "\t}",
+   "}"
+  ],
+  "description": "modül (sınıf)"
+ },
+ "struct": {
+  "prefix": "_struct",
+  "body": [
+   "_struct ${1:Isim} {",
+   "\tint ${2:x} = 0",
+   "}"
+  ],
+  "description": "struct"
+ },
+ "import": {
+  "prefix": "#import",
+  "body": [
+   "#import { ${1:media} }"
+  ],
+  "description": "kütüphane içe aktar"
+ },
+ "unsafe": {
+  "prefix": "unsafe",
+  "body": [
+   "unsafe {",
+   "\t$0",
+   "}"
+  ],
+  "description": "unsafe bloğu"
+ },
+ "const": {
+  "prefix": "const",
+  "body": [
+   "const ${1:AD} = ${2:deger}"
+  ],
+  "description": "sabit"
+ },
+ "scenario": {
+  "prefix": "scenario",
+  "body": [
+   "scenario (${1:x}) {",
+   "\tscene ${2:1} { $3 }",
+   "\tscene default { $0 }",
+   "}"
+  ],
+  "description": "scenario / scene"
+ },
+ "compute": {
+  "prefix": "compute",
+  "body": [
+   "compute (${1|metal,cpu,cuda,auto|}) {",
+   "\t$0",
+   "}"
+  ],
+  "description": "compute bloğu"
+ },
+ "listen": {
+  "prefix": "listen",
+  "body": [
+   "listen {",
+   "\tkeypressed(\"${1:w}\") { $2 }",
+   "\tkeypressed(\"q\") { break }",
+   "}"
+  ],
+  "description": "klavye döngüsü"
+ },
+ "keypressed": {
+  "prefix": "keypressed",
+  "body": [
+   "keypressed(\"${1:space}\") {",
+   "\t$0",
+   "}"
+  ],
+  "description": "tuşa basılınca"
+ },
+ "qml": {
+  "prefix": "qml",
+  "body": [
+   "qml {",
+   "\tApplicationWindow {",
+   "\t\tvisible: true",
+   "\t\twidth: ${1:400}; height: ${2:300}",
+   "\t\t$0",
+   "\t}",
+   "}"
+  ],
+  "description": "QML penceresi"
+ },
+ "zgraphics app": {
+  "prefix": "app",
+  "body": [
+   "#import { zgraphics }",
+   "",
+   "void ${1:tikla}() {",
+   "\tlog(\"tıklandı\")",
+   "}",
+   "",
+   "app = zgraphics.App(${2:480}, ${3:360}, \"${4:Uygulama}\")",
+   "app.theme(\"dark\", \"blue\")",
+   "app.button(\"${5:Tıkla}\", 20, 20, ${1:tikla})",
+   "$0",
+   "app.run()"
+  ],
+  "description": "zgraphics arayüz uygulaması"
+ },
+ "media play": {
+  "prefix": "mplay",
+  "body": [
+   "#import { media }",
+   "media.play(\"${1:video.mp4}\")"
+  ],
+  "description": "video / ses oynat"
+ },
+ "media convert": {
+  "prefix": "mconvert",
+  "body": [
+   "#import { media }",
+   "yeni = media.convert(\"${1:video.mkv}\", \"${2|mp4,zp4,zp3,mp3,wav,mkv|}\")"
+  ],
+  "description": "dosya çevir"
+ },
+ "yt download": {
+  "prefix": "ytdl",
+  "body": [
+   "#import { yt }",
+   "vid = yt.download(\"${1:link}\", \"${2:videolar/}\")"
+  ],
+  "description": "YouTube'dan indir"
+ },
+ "request": {
+  "prefix": "request",
+  "body": [
+   "#import { url }",
+   "yol = request(\"${1:https://}\", \"${2:indir/}\")"
+  ],
+  "description": "internetten indir"
+ },
+ "repo": {
+  "prefix": "repo",
+  "body": [
+   "#import { url }",
+   "rep = repo(\"${1:proje}\")",
+   "rep.add(\"${2:dosya.txt}\")",
+   "rep.save(\"${3:mesaj}\")"
+  ],
+  "description": "git repository"
+ },
+ "zai llm": {
+  "prefix": "zllm",
+  "body": [
+   "#import { zai }",
+   "m = zai.createmodel(\"${1:model1}\", \"llm\")",
+   "zai.trainllm(m, \"${2:veri.txt}\", ${3:2000})",
+   "log(zai.generate(m, \"${4:Merhaba}\", 100, 0.8))"
+  ],
+  "description": "dil modeli eğit"
+ },
+ "log": {
+  "prefix": "log",
+  "body": [
+   "log(${1:\"Merhaba\"})"
+  ],
+  "description": "ekrana yaz"
+ },
+ "input": {
+  "prefix": "input",
+  "body": [
+   "${1:cevap} = input(\"${2:Soru: }\")"
+  ],
+  "description": "kullanıcıdan oku"
+ },
+ "file read": {
+  "prefix": "fread",
+  "body": [
+   "${1:icerik} = f.read(\"${2:dosya.txt}\")"
+  ],
+  "description": "dosya oku"
+ },
+ "file write": {
+  "prefix": "fwrite",
+  "body": [
+   "f.write(\"${1:dosya.txt}\", ${2:\"metin\"})"
+  ],
+  "description": "dosyaya yaz"
+ }
+}

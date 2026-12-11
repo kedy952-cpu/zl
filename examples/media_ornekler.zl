@@ -1,0 +1,33 @@
+// media: oynat, çevir, kaydet  (ffmpeg ve mpv gerekir: brew install ffmpeg mpv)
+#import { media }
+
+media.graphics("4k")              // 4k / 8k / 1080p ... ya da media.graphics(3840, 2160, true)
+media.component("metal")          // Mac: metal, NVIDIA: cuda
+
+m = media.open("film.mp4")        // dosyayı bulur, bilgisini okur
+m.info()
+
+media.play("film.mp4")            // oynatıcı penceresi: butonlar, ilerleme çubuğu, ses
+media.play("eski.dat", "flv")     // çözücüyü kendin söyle
+
+media.convert("film.mp4", "zp4")  // kendi kayıpsız formatımız
+media.convert("sarki.mp3", "zp3")
+media.play("film.zp4")
+
+// arka planda oynat ve koddan kontrol et
+media.play("sarki.mp3", "", false)
+media.volume(50)
+media.seek(30)
+log("şu an: ", media.position(), " sn")
+media.stop()
+
+// kayıt
+media.create("ekran.mp4", "mp4", "screen", 10)                    // 10 sn ekran
+media.create("bolge.mp4", "mp4", "region", 10, [0, 0, 1280, 720]) // bölge
+media.create("kamera.mp4", "mp4", "camera", 5)
+media.create("ses.zp3", "zp3", "mic", 5)
+
+// yapay zeka ile kalite artırma (kendi API'n)
+api = "https://senin-sunucun.com/enhance"
+media.ai(true)
+media.convert("film.mp4", "mp4", "film_iyi.mp4")

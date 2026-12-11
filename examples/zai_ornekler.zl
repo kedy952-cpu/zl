@@ -1,0 +1,18 @@
+// zai: yeni başlayanlar için yapay zeka (kütüphane ZL ile yazıldı)
+#import { zai }
+
+// 1) En kolay hali: model vermeden öğret, sonra sor
+zai.train([1, 2, 3, 4, 5], [3, 5, 7, 9, 11])       // y = 2x + 1
+log("10 için tahmin: ", zai.predict(10))
+
+// 2) Sınıflandırma: etiketler yazı olabilir
+m = zai.createmodel("xor")
+zai.train(m, [[0,0], [0,1], [1,0], [1,1]], ["hayır", "evet", "evet", "hayır"], 800)
+log("[0,1] -> ", zai.predict(m, [0, 1]))
+log("[1,1] -> ", zai.predict(m, [1, 1]))
+zai.info(m)
+
+// 3) Doğrusal olmayan veri: auto model kendisi sinir ağına geçer
+kare = zai.createmodel("kare")
+zai.train(kare, [-3, -2, -1, 0, 1, 2, 3], [9, 4, 1, 0, 1, 4, 9], 2000)
+log("1.5'in karesi yaklaşık: ", zai.predict(kare, 1.5))

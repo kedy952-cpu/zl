@@ -1,0 +1,27 @@
+#import { zargv }
+
+// argv ve argc her programda hazır
+log("komut: ", argv[0])
+log("argüman sayısı: ", zargv.count())
+
+if (argc > 1) {
+    log("ilk argüman: ", argv[1])
+}
+
+// güvenli okuma: yoksa varsayılan değer
+dosya = zargv.get(1, "varsayilan.txt")
+log("dosya: ", dosya)
+
+// --isim=Ali  veya  --isim Ali
+log("isim: ", zargv.option("isim", "misafir"))
+log("--hizli var mı: ", zargv.has("hizli"))
+log("tüm komut: ", zargv.command())
+log("program adı: ", zargv.program())
+log("HOME: ", zargv.env("HOME"))
+
+// terminalden okuma
+log("1. satır: ", zargv.read_terminal(1))
+log("2. satır: ", zargv.read_terminal(2))
+log("hepsi:")
+log(zargv.read_terminal())
+log("satır sayısı: ", len(zargv.lines()))

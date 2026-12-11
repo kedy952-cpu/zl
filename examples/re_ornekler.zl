@@ -1,0 +1,52 @@
+// re_ornekler.zl — dahili re kütüphanesini deneme
+#import { re }
+
+// 1) Var mı?
+log(re.test("merhaba dunya", "dun.a"))
+
+// 2) Yerini bul (metin)
+log(re.match("merhaba dünya", "dünya"))
+log(re.match("abc", "x"))
+
+// 3) Yerini bul (liste)
+dosyalar = ["notlar.txt", "resim.png", "kod.zl", "test.zl"]
+log(re.match(dosyalar, "\.zl$"))
+
+// 4) Bütün yerler
+yerler = re.match_all("a1b22c333", "\d+")
+for (i = 0; i < len(yerler); i++) { log(yerler[i]) }
+log(len(re.match_all(dosyalar, "\.zl$")))
+
+// 5) Yazıyı al
+log(re.find("Yasim 27, boyum 180", "\d+"))
+sayilar = re.find_all("Yasim 27, boyum 180", "\d+")
+log(sayilar[0], " ve ", sayilar[1])
+
+// 6) Gruplar
+parca = re.groups("tarih: 2026-12-04", "(\d+)-(\d+)-(\d+)")
+log("yil=", parca[0], " ay=", parca[1], " gun=", parca[2])
+
+// 7) Değiştir ve böl
+log(re.replace("a  b   c", " +", " "))
+log(re.replace("2026-12-04", "(\d+)-(\d+)-(\d+)", "$3.$2.$1"))
+meyveler = re.split("elma, armut,muz", ", *")
+log(len(meyveler), " meyve: ", meyveler[2])
+
+// 8) Tokenize
+kurallar = [
+    ["NUMBER", "\d+(\.\d+)?"],
+    ["NAME",   "[a-zA-Z_]\w*"],
+    ["OP",     "[+\-*/=]"],
+    ["LPAREN", "\("],
+    ["RPAREN", "\)"],
+    ["SKIP",   "\s+"]
+]
+tokenler = re.tokenize("toplam = (fiyat + 15.5) * 2 ?", kurallar)
+for (i = 0; i < len(tokenler); i++) {
+    log(tokenler[i].show())
+}
+ilk = tokenler[0]
+log(ilk.type, " ", ilk.value, " ", ilk.pos)
+
+// 9) Yardımcılar
+log(len("dünya"), " ", "dünya"[1], " ", substr("merhaba", 0, 3), " ", typeof(dosyalar), " ", typeof(ilk))

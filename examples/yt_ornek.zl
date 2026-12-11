@@ -1,0 +1,23 @@
+#import { yt }
+
+// link ile video indir
+yt.download("https://www.youtube.com/watch?v=VIDEO_ID", "videolar/")
+
+// kelimeyle ara, ilk sonucu indir
+yt.download("lofi hip hop", "videolar/")
+
+// sadece ses (mp3)
+yt.audio("lofi hip hop", "muzik/")
+
+// kalite: best / 2160 / 1080 / 720 / 480
+yt.quality = 720
+
+// arama sonuçlarını göster, istediğini indir
+sonuclar = yt.search("zig programlama", 5)
+yt.show(sonuclar)
+sonuclar[0].download("videolar/")
+
+// video bilgisi
+bilgi = yt.info("https://www.youtube.com/watch?v=VIDEO_ID")
+
+// indirme bozulursa: yt.update()

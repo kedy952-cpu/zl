@@ -1,0 +1,29 @@
+// Python ve C++ kütüphanelerini ZL'den kullanmak (examples klasöründen çalıştır)
+#import { py:math, py:json, py:collections=col, cpp:hiz.cpp }
+
+// --- Python ---
+log("pi: ", math.pi, "  karekök 2: ", math.sqrt(2))
+
+veri = json.loads("{\"ad\": \"ZL\", \"surum\": 5, \"liste\": [1, 2, 3]}")
+log(veri.ad, " ", veri["liste"])
+
+sayac = col.Counter("merhaba dunya")
+log("en çok geçen harfler: ", sayac.most_common(2))
+
+log(py.eval("sum(range(10))"))
+
+// Yüklü değilse ilk çalıştırmada kendisi kurar (internet gerekir):
+//   #import { py:numpy=np }
+//   a = np.array([1, 2, 3])
+//   log(a.mean())
+
+// --- C++ (hiz.cpp içindeki extern "C" fonksiyonlar) ---
+sayilar = ints(3)
+sayilar[0] = 4
+sayilar[1] = 5
+sayilar[2] = 6
+unsafe {
+    log("kare: ", native.kare(12))
+    log("harf sayısı: ", native.harf_say("Merhaba ZL 2026"))
+    log("dizi toplamı: ", native.topla_dizi(sayilar, 3))
+}

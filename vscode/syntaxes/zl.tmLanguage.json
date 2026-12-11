@@ -1,0 +1,352 @@
+{
+ "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+ "name": "ZL",
+ "scopeName": "source.zl",
+ "patterns": [
+  {
+   "include": "#comments"
+  },
+  {
+   "include": "#import"
+  },
+  {
+   "include": "#qml"
+  },
+  {
+   "include": "#strings"
+  },
+  {
+   "include": "#numbers"
+  },
+  {
+   "include": "#constants"
+  },
+  {
+   "include": "#declarations"
+  },
+  {
+   "include": "#keywords"
+  },
+  {
+   "include": "#types"
+  },
+  {
+   "include": "#libraries"
+  },
+  {
+   "include": "#methods"
+  },
+  {
+   "include": "#calls"
+  },
+  {
+   "include": "#operators"
+  },
+  {
+   "include": "#punctuation"
+  }
+ ],
+ "repository": {
+  "comments": {
+   "patterns": [
+    {
+     "name": "comment.line.double-slash.zl",
+     "match": "//.*$"
+    },
+    {
+     "name": "comment.block.zl",
+     "begin": "/\\*",
+     "end": "\\*/"
+    }
+   ]
+  },
+  "import": {
+   "begin": "^\\s*(#import)\\s*(\\{)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.control.import.zl"
+    },
+    "2": {
+     "name": "punctuation.section.braces.zl"
+    }
+   },
+   "end": "\\}",
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.section.braces.zl"
+    }
+   },
+   "patterns": [
+    {
+     "match": "\\b(py|c|cpp|github)(:)",
+     "captures": {
+      "1": {
+       "name": "storage.modifier.zl"
+      },
+      "2": {
+       "name": "punctuation.separator.zl"
+      }
+     }
+    },
+    {
+     "name": "entity.name.namespace.zl",
+     "match": "[A-Za-z_][\\w.+\\-/]*"
+    },
+    {
+     "name": "punctuation.separator.zl",
+     "match": "[,=]"
+    }
+   ]
+  },
+  "qml": {
+   "begin": "\\b((?:zgraphics\\.)?qml)\\s*(\\{)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.control.zl"
+    },
+    "2": {
+     "name": "punctuation.section.braces.zl"
+    }
+   },
+   "end": "\\}",
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.section.braces.zl"
+    }
+   },
+   "contentName": "meta.embedded.block.qml",
+   "patterns": [
+    {
+     "include": "#qml-inner"
+    }
+   ]
+  },
+  "qml-inner": {
+   "patterns": [
+    {
+     "name": "meta.interpolation.zl",
+     "begin": "\\{\\{",
+     "end": "\\}\\}",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.section.interpolation.zl"
+      }
+     },
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.section.interpolation.zl"
+      }
+     },
+     "patterns": [
+      {
+       "include": "$self"
+      }
+     ]
+    },
+    {
+     "begin": "\\{",
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#qml-inner"
+      }
+     ]
+    },
+    {
+     "name": "comment.line.double-slash.qml",
+     "match": "//.*$"
+    },
+    {
+     "name": "string.quoted.double.qml",
+     "begin": "\"",
+     "end": "\"",
+     "patterns": [
+      {
+       "name": "meta.interpolation.zl",
+       "begin": "\\{\\{",
+       "end": "\\}\\}",
+       "beginCaptures": {
+        "0": {
+         "name": "punctuation.section.interpolation.zl"
+        }
+       },
+       "endCaptures": {
+        "0": {
+         "name": "punctuation.section.interpolation.zl"
+        }
+       },
+       "patterns": [
+        {
+         "include": "$self"
+        }
+       ]
+      },
+      {
+       "name": "constant.character.escape.qml",
+       "match": "\\\\."
+      }
+     ]
+    },
+    {
+     "name": "entity.name.type.qml",
+     "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    {
+     "name": "variable.other.property.qml",
+     "match": "\\b[a-z][A-Za-z0-9_.]*(?=\\s*:)"
+    },
+    {
+     "name": "keyword.control.qml",
+     "match": "\\b(?:import|property|signal|function|var|let|if|else|return|true|false)\\b"
+    },
+    {
+     "name": "constant.numeric.qml",
+     "match": "\\b\\d+(?:\\.\\d+)?\\b"
+    }
+   ]
+  },
+  "strings": {
+   "patterns": [
+    {
+     "name": "string.quoted.double.zl",
+     "begin": "\"",
+     "end": "\"",
+     "patterns": [
+      {
+       "name": "constant.character.escape.zl",
+       "match": "\\\\[ntr\\\\\"']"
+      },
+      {
+       "name": "constant.other.placeholder.zl",
+       "match": "\\{[A-Za-z0-9_]*(?::[^}]*)?\\}"
+      }
+     ]
+    },
+    {
+     "name": "string.quoted.single.zl",
+     "begin": "'",
+     "end": "'",
+     "patterns": [
+      {
+       "name": "constant.character.escape.zl",
+       "match": "\\\\[ntr\\\\\"']"
+      }
+     ]
+    }
+   ]
+  },
+  "numbers": {
+   "name": "constant.numeric.zl",
+   "match": "(?<![A-Za-z0-9_])(?:0[xX][0-9a-fA-F]+|\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?"
+  },
+  "constants": {
+   "patterns": [
+    {
+     "name": "constant.language.boolean.zl",
+     "match": "\\b(?:true|false)\\b"
+    },
+    {
+     "name": "constant.language.none.zl",
+     "match": "\\bNone\\b"
+    },
+    {
+     "name": "constant.language.device.zl",
+     "match": "\\b(?:cpu|cuda|metal|rocm|auto)\\b"
+    },
+    {
+     "name": "variable.language.self.zl",
+     "match": "\\bself\\b"
+    }
+   ]
+  },
+  "declarations": {
+   "patterns": [
+    {
+     "match": "\\b(module)\\s+([A-Za-z_]\\w*)",
+     "captures": {
+      "1": {
+       "name": "storage.type.class.zl"
+      },
+      "2": {
+       "name": "entity.name.type.class.zl"
+      }
+     }
+    },
+    {
+     "match": "\\b(_struct)\\s+([A-Za-z_]\\w*)",
+     "captures": {
+      "1": {
+       "name": "storage.type.struct.zl"
+      },
+      "2": {
+       "name": "entity.name.type.struct.zl"
+      }
+     }
+    },
+    {
+     "match": "\\b(void|int|int64|uint8|uint16|uint32|uint64|float|double|bool|string|char|any|ints|floats|[A-Z]\\w*)\\s+([A-Za-z_]\\w*)(?=\\s*\\()",
+     "captures": {
+      "1": {
+       "name": "storage.type.zl"
+      },
+      "2": {
+       "name": "entity.name.function.zl"
+      }
+     }
+    },
+    {
+     "name": "entity.name.function.constructor.zl",
+     "match": "\\b__construct__\\b"
+    }
+   ]
+  },
+  "keywords": {
+   "patterns": [
+    {
+     "name": "keyword.control.zl",
+     "match": "\\b(?:if|elif|else|while|for|in|parallel|return|break|continue|compute|scenario|scene|default|listen|keypressed)\\b"
+    },
+    {
+     "name": "storage.modifier.zl",
+     "match": "\\b(?:module|const|unsafe|asm|global|pass|terminate)\\b"
+    }
+   ]
+  },
+  "types": {
+   "name": "storage.type.zl",
+   "match": "\\b(?:void|int|int64|uint8|uint16|uint32|uint64|float|double|bool|string|char|any|ints|floats|_struct)\\b"
+  },
+  "libraries": {
+   "name": "support.class.zl",
+   "match": "\\b(?:f|system|sandbox|native|gpu|py|argv|argc|media|url|yt|zai|re|zargv|zgraphics|zmath)(?=\\s*\\.)"
+  },
+  "methods": {
+   "match": "(?<=\\.)\\s*([A-Za-z_]\\w*)(?=\\s*\\()",
+   "captures": {
+    "1": {
+     "name": "entity.name.function.member.zl"
+    }
+   }
+  },
+  "calls": {
+   "patterns": [
+    {
+     "name": "support.function.builtin.zl",
+     "match": "\\b(?:log|input|len|typeof|append|substr|replace|range|int|float|string|bool|abs|sqrt|exp|ln|tanh|floor|rand|randn|seed|chr|ord|bytes|text_of|isanum|isaletter|copy|wait|sleep|key|waitkey|lastkey|zasm|zasm_file|startsandbox|repo|request|buffer_alloc|buffer_free|window_open|window_present|window_running)(?=\\s*\\()"
+    },
+    {
+     "name": "entity.name.function.call.zl",
+     "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()"
+    }
+   ]
+  },
+  "operators": {
+   "name": "keyword.operator.zl",
+   "match": "==|!=|<=|>=|\\+=|-=|\\*=|/=|\\+\\+|--|&&|\\|\\||[+\\-*/%<>=!]"
+  },
+  "punctuation": {
+   "name": "punctuation.zl",
+   "match": "[(){}\\[\\],.;:]"
+  }
+ }
+}

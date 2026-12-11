@@ -1,0 +1,23 @@
+#import { url }
+
+// --- repository ---
+rep = repo("benim_proje")      // yerel repository (GitHub adresi de verebilirsin)
+rep.write("notlar.txt", "merhaba")                 // dosya yaz + ekle
+rep.add("url_ornek.zl")                            // dışarıdan dosya ekle
+rep.remove("notlar.txt")                           // dosya çıkar
+rep.save("güncelleme")                             // commit + push
+log(rep.list())
+
+// --- dosya indir ---
+request("https://raw.githubusercontent.com/github/gitignore/main/C.gitignore", "indir/")
+
+// --- sitede ara ve indir ---
+request("youtube.com", "muzik/sarki.mp3", "lofi hip hop")   // ilk sonucu mp3 olarak indir
+request("tr.wikipedia:Ankara", "metinler/")                 // makaleyi .txt olarak kaydet
+
+modeller = url.search("huggingface", "turkish bert", 5)
+url.show(modeller)
+url.only = "\\.(json|txt)$"        // sadece küçük dosyalar (boş = hepsi)
+modeller[0].download("modeller/")
+
+url.show(url.search("github", "tinygrad"))

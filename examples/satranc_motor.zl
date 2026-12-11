@@ -1,0 +1,389 @@
+// satranç motoru: tahta ints(72) dizisi
+// 0..63 kareler (0 = a8, 63 = h1), taşlar: 1 piyon 2 at 3 fil 4 kale 5 vezir 6 şah, beyaz +, siyah -
+// 64 beyaz kısa rok, 65 beyaz uzun rok, 66 siyah kısa rok, 67 siyah uzun rok, 68 geçerken alma karesi (-1 yok), 69 sıra (1 beyaz, -1 siyah)
+// hamle = nereden + nereye * 64 + terfi * 4096
+
+int sgn(int x) {
+    if (x > 0) { return 1 }
+    if (x < 0) { return -1 }
+    return 0
+}
+
+int iceride(int r, int c) {
+    if (r >= 0 && r < 8 && c >= 0 && c < 8) { return 1 }
+    return 0
+}
+
+// sq karesi "taraf" tarafından tehdit ediliyor mu
+int tehdit(ints b, int sq, int taraf) {
+    int r = sq / 8
+    int c = sq % 8
+    int pr = r + taraf
+    if (iceride(pr, c - 1) == 1) {
+        if (b[pr * 8 + c - 1] == taraf) { return 1 }
+    }
+    if (iceride(pr, c + 1) == 1) {
+        if (b[pr * 8 + c + 1] == taraf) { return 1 }
+    }
+    ints ad = ints(16)
+    ad[0] = -2
+    ad[1] = -1
+    ad[2] = -2
+    ad[3] = 1
+    ad[4] = -1
+    ad[5] = -2
+    ad[6] = -1
+    ad[7] = 2
+    ad[8] = 1
+    ad[9] = -2
+    ad[10] = 1
+    ad[11] = 2
+    ad[12] = 2
+    ad[13] = -1
+    ad[14] = 2
+    ad[15] = 1
+    for (int k = 0; k < 8; k++) {
+        int nr = r + ad[k * 2]
+        int nc = c + ad[k * 2 + 1]
+        if (iceride(nr, nc) == 1) {
+            if (b[nr * 8 + nc] == 2 * taraf) { return 1 }
+        }
+    }
+    for (int dr = -1; dr <= 1; dr++) {
+        for (int dc = -1; dc <= 1; dc++) {
+            if (dr != 0 || dc != 0) {
+                int nr = r + dr
+                int nc = c + dc
+                if (iceride(nr, nc) == 1) {
+                    if (b[nr * 8 + nc] == 6 * taraf) { return 1 }
+                }
+                bool capraz = dr != 0 && dc != 0
+                nr = r + dr
+                nc = c + dc
+                bool devam = true
+                while (devam && iceride(nr, nc) == 1) {
+                    int p = b[nr * 8 + nc]
+                    if (p != 0) {
+                        if (p == 5 * taraf) { return 1 }
+                        if (capraz && p == 3 * taraf) { return 1 }
+                        if (!capraz && p == 4 * taraf) { return 1 }
+                        devam = false
+                    }
+                    nr = nr + dr
+                    nc = nc + dc
+                }
+            }
+        }
+    }
+    return 0
+}
+
+int sahkare(ints b, int taraf) {
+    for (int i = 0; i < 64; i++) {
+        if (b[i] == 6 * taraf) { return i }
+    }
+    return -1
+}
+
+int sahta(ints b, int taraf) {
+    int k = sahkare(b, taraf)
+    if (k < 0) { return 1 }
+    return tehdit(b, k, -taraf)
+}
+
+void ekle(ints ml, int f, int t, int terfi) {
+    int n = ml[0]
+    ml[n + 1] = f + t * 64 + terfi * 4096
+    ml[0] = n + 1
+}
+
+// sıradaki tarafın kurallara uygun olabilecek hamleleri (şah kontrolü hariç)
+void uret(ints b, ints ml) {
+    ml[0] = 0
+    int taraf = b[69]
+    for (int sq = 0; sq < 64; sq++) {
+        int p = b[sq] * taraf
+        if (p > 0) {
+            int r = sq / 8
+            int c = sq % 8
+            if (p == 1) {
+                int nr = r - taraf
+                int son = 0
+                if (nr == 0 || nr == 7) { son = 1 }
+                if (iceride(nr, c) == 1 && b[nr * 8 + c] == 0) {
+                    if (son == 1) { ekle(ml, sq, nr * 8 + c, 5) } else { ekle(ml, sq, nr * 8 + c, 0) }
+                    int bas = 6
+                    if (taraf < 0) { bas = 1 }
+                    int nr2 = r - 2 * taraf
+                    if (r == bas && b[nr2 * 8 + c] == 0) { ekle(ml, sq, nr2 * 8 + c, 0) }
+                }
+                for (int dc = -1; dc <= 1; dc += 2) {
+                    int nc = c + dc
+                    if (iceride(nr, nc) == 1) {
+                        int t = nr * 8 + nc
+                        if (b[t] * taraf < 0 || t == b[68]) {
+                            if (son == 1) { ekle(ml, sq, t, 5) } else { ekle(ml, sq, t, 0) }
+                        }
+                    }
+                }
+            }
+            if (p == 2) {
+                for (int k = 0; k < 8; k++) {
+                    int dr = 1
+                    int dc = 2
+                    if (k == 1) { dc = -2 }
+                    if (k == 2) { dr = -1 }
+                    if (k == 3) {
+                        dr = -1
+                        dc = -2
+                    }
+                    if (k == 4) {
+                        dr = 2
+                        dc = 1
+                    }
+                    if (k == 5) {
+                        dr = 2
+                        dc = -1
+                    }
+                    if (k == 6) {
+                        dr = -2
+                        dc = 1
+                    }
+                    if (k == 7) {
+                        dr = -2
+                        dc = -1
+                    }
+                    int nr = r + dr
+                    int nc = c + dc
+                    if (iceride(nr, nc) == 1) {
+                        if (b[nr * 8 + nc] * taraf <= 0) { ekle(ml, sq, nr * 8 + nc, 0) }
+                    }
+                }
+            }
+            if (p >= 3 && p <= 6) {
+                for (int dr = -1; dr <= 1; dr++) {
+                    for (int dc = -1; dc <= 1; dc++) {
+                        bool capraz = dr != 0 && dc != 0
+                        bool uygun = dr != 0 || dc != 0
+                        if (p == 3 && !capraz) { uygun = false }
+                        if (p == 4 && capraz) { uygun = false }
+                        if (uygun) {
+                            int nr = r + dr
+                            int nc = c + dc
+                            bool devam = true
+                            while (devam && iceride(nr, nc) == 1) {
+                                int q = b[nr * 8 + nc] * taraf
+                                if (q > 0) { devam = false } else {
+                                    ekle(ml, sq, nr * 8 + nc, 0)
+                                    if (q < 0 || p == 6) { devam = false }
+                                }
+                                nr = nr + dr
+                                nc = nc + dc
+                            }
+                        }
+                    }
+                }
+                if (p == 6) {
+                    int ev = 60
+                    int kisa = 64
+                    int uzun = 65
+                    if (taraf < 0) {
+                        ev = 4
+                        kisa = 66
+                        uzun = 67
+                    }
+                    if (sq == ev && tehdit(b, ev, -taraf) == 0) {
+                        if (b[kisa] == 1 && b[ev + 1] == 0 && b[ev + 2] == 0 && b[ev + 3] == 4 * taraf) {
+                            if (tehdit(b, ev + 1, -taraf) == 0 && tehdit(b, ev + 2, -taraf) == 0) { ekle(ml, ev, ev + 2, 0) }
+                        }
+                        if (b[uzun] == 1 && b[ev - 1] == 0 && b[ev - 2] == 0 && b[ev - 3] == 0 && b[ev - 4] == 4 * taraf) {
+                            if (tehdit(b, ev - 1, -taraf) == 0 && tehdit(b, ev - 2, -taraf) == 0) { ekle(ml, ev, ev - 2, 0) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void oyna(ints b, int m) {
+    int f = m % 64
+    int t = (m / 64) % 64
+    int terfi = m / 4096
+    int p = b[f]
+    int taraf = sgn(p)
+    int ap = p * taraf
+    if (ap == 1 && t == b[68]) {
+        b[t + 8 * taraf] = 0
+    }
+    b[68] = -1
+    if (ap == 1 && (t - f == 16 || f - t == 16)) { b[68] = (f + t) / 2 }
+    if (ap == 6) {
+        if (t - f == 2) {
+            b[t - 1] = b[t + 1]
+            b[t + 1] = 0
+        }
+        if (f - t == 2) {
+            b[t + 1] = b[t - 2]
+            b[t - 2] = 0
+        }
+        if (taraf > 0) {
+            b[64] = 0
+            b[65] = 0
+        } else {
+            b[66] = 0
+            b[67] = 0
+        }
+    }
+    if (f == 63 || t == 63) { b[64] = 0 }
+    if (f == 56 || t == 56) { b[65] = 0 }
+    if (f == 7 || t == 7) { b[66] = 0 }
+    if (f == 0 || t == 0) { b[67] = 0 }
+    b[t] = p
+    b[f] = 0
+    if (terfi > 0) { b[t] = terfi * taraf }
+    b[69] = -b[69]
+}
+
+// kurallara uygun hamleler; adedi döner
+int yasal(ints b, ints ml) {
+    ints ps = ints(256)
+    uret(b, ps)
+    ml[0] = 0
+    int taraf = b[69]
+    for (int i = 1; i <= ps[0]; i++) {
+        nb = copy(b)
+        oyna(nb, ps[i])
+        if (sahta(nb, taraf) == 0) {
+            int n = ml[0]
+            ml[n + 1] = ps[i]
+            ml[0] = n + 1
+        }
+    }
+    return ml[0]
+}
+
+int deger(int p) {
+    if (p == 1) { return 100 }
+    if (p == 2) { return 320 }
+    if (p == 3) { return 330 }
+    if (p == 4) { return 500 }
+    if (p == 5) { return 900 }
+    if (p == 6) { return 0 }
+    return 0
+}
+
+// sıradaki taraf açısından puan
+int puan(ints b) {
+    int s = 0
+    for (int sq = 0; sq < 64; sq++) {
+        int p = b[sq]
+        if (p != 0) {
+            int ap = abs(p)
+            int r = sq / 8
+            int c = sq % 8
+            int v = deger(ap)
+            int dr = abs(2 * r - 7)
+            int dc = abs(2 * c - 7)
+            int uzak = dr
+            if (dc > uzak) { uzak = dc }
+            if (ap == 2 || ap == 3) { v = v + (7 - uzak) * 5 }
+            if (ap == 1) {
+                int ilerleme = 6 - r
+                if (p < 0) { ilerleme = r - 1 }
+                v = v + ilerleme * 8
+                if (c >= 2 && c <= 5) { v = v + (7 - dr) * 2 }
+            }
+            if (ap == 5) { v = v + (7 - uzak) * 2 }
+            if (p > 0) { s = s + v } else { s = s - v }
+        }
+    }
+    return s * b[69]
+}
+
+int ara(ints b, int derinlik, int alfa, int beta) {
+    if (derinlik == 0) { return puan(b) }
+    ints ml = ints(256)
+    int n = yasal(b, ml)
+    if (n == 0) {
+        if (sahta(b, b[69]) == 1) { return -100000 - derinlik }
+        return 0
+    }
+    // önce taş alan hamleler
+    ints sira = ints(256)
+    int k = 0
+    for (int i = 1; i <= n; i++) {
+        if (b[(ml[i] / 64) % 64] != 0) {
+            sira[k] = ml[i]
+            k++
+        }
+    }
+    for (int i = 1; i <= n; i++) {
+        if (b[(ml[i] / 64) % 64] == 0) {
+            sira[k] = ml[i]
+            k++
+        }
+    }
+    int en = -1000000
+    for (int i = 0; i < n; i++) {
+        nb = copy(b)
+        oyna(nb, sira[i])
+        int v = -ara(nb, derinlik - 1, -beta, -alfa)
+        if (v > en) { en = v }
+        if (v > alfa) { alfa = v }
+        if (alfa >= beta) { return alfa }
+    }
+    return en
+}
+
+int enIyi(ints b, int derinlik) {
+    ints ml = ints(256)
+    int n = yasal(b, ml)
+    if (n == 0) { return -1 }
+    int en = -1000000
+    int secilen = ml[1]
+    int alfa = -1000000
+    for (int i = 1; i <= n; i++) {
+        nb = copy(b)
+        oyna(nb, ml[i])
+        int v = -ara(nb, derinlik - 1, -1000000, -alfa) + int(rand() * 3)
+        if (v > en) {
+            en = v
+            secilen = ml[i]
+        }
+        if (v > alfa) { alfa = v }
+    }
+    return secilen
+}
+
+int perft(ints b, int d) {
+    if (d == 0) { return 1 }
+    ints ml = ints(256)
+    int n = yasal(b, ml)
+    if (d == 1) { return n }
+    int s = 0
+    for (int i = 1; i <= n; i++) {
+        nb = copy(b)
+        oyna(nb, ml[i])
+        s = s + perft(nb, d - 1)
+    }
+    return s
+}
+
+any yeniTahta() {
+    b = ints(72)
+    dizi = [-4, -2, -3, -5, -6, -3, -2, -4]
+    for (int c = 0; c < 8; c++) {
+        b[c] = dizi[c]
+        b[8 + c] = -1
+        b[48 + c] = 1
+        b[56 + c] = -dizi[c]
+    }
+    b[64] = 1
+    b[65] = 1
+    b[66] = 1
+    b[67] = 1
+    b[68] = -1
+    b[69] = 1
+    return b
+}

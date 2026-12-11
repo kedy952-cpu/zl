@@ -1,0 +1,1425 @@
+// =====================================================================
+//  media — play, convert, create and record audio / video
+//
+//    m = media.open("film.mp4")             // finds the file, reads its info
+//    media.play("film.mp4")                 // decode is found automatically
+//    media.play("ses.dat", "mp3")           // or say how to decode it
+//    media.convert("film.mp4", "zp4")       // our own lossless formats: zp3, zp4
+//    media.create("kayit.mp4", "mp4", "screen", 10)   // record 10 s of the screen
+//    media.graphics("4k")                   // 4k / 8k / 1080p / width, height
+//    media.component("metal")               // metal (Mac) / cuda (NVIDIA) / cpu
+//    media.ai(true)                         // needs: api = "https://..."
+//
+//  ffmpeg does mp3 / mp4 / wav / mkv ...; zp3 and zp4 are coded by ZL code.
+// =====================================================================
+
+module MediaFile {
+    __construct__(self, path, kind) {
+        self.path = path
+        self.type = kind
+        self.duration = 0.0
+        self.width = 0
+        self.height = 0
+        self.fps = 0.0
+        self.has_video = false
+        self.has_audio = false
+    }
+    void play(self, decode = "") { media.play(self.path, decode) }
+    string convert(self, to) { return media.convert(self.path, to) }
+    void info(self) {
+        log("--- media: ", self.path, " ---")
+        log(" type: ", self.type, ", length: ", self.duration, " s")
+        if (self.has_video) { log(" video: ", self.width, " x ", self.height, " @ ", self.fps, " fps") }
+        if (self.has_audio) { log(" audio: yes") }
+    }
+}
+
+module media {
+    __construct__(self) {
+        self.width = 0
+        self.height = 0
+        self.fullscreen = false
+        self.fps = 0
+        self.scaler = "lanczos"
+        self.device = "auto"
+        self.use_ai = false
+        self.api = ""
+        self.api_key = ""
+        self.ai_model = "realesr-animevideov3"
+        self.play_fps = 0.0
+        self.zp4_kind = "small"
+        self.ai_models = ""
+        self.last_bar = -1.0
+        self.temp = __zargv_env("TMPDIR", "/tmp")
+        self.mac = __media_capture("uname") == "Darwin\n"
+        self.sock = self.temp + "/zl-media-player.sock"
+        self.app = "auto"
+        self.win_w = 1280
+        self.win_h = 720
+    }
+
+    // which window plays video: "window" (ZL's own window, like zgraphics) / "mpv" / "ffplay" / "auto"
+    void player_app(self, name) { self.app = name }
+
+    // size of ZL's window on the screen (the picture inside can still be 4k / 8k)
+    void window(self, width, height) {
+        self.win_w = width
+        self.win_h = height
+    }
+
+    bool window_ok(self) {
+        if (self.app == "mpv" || self.app == "ffplay") { return false }
+        if (__zargv_env("ZL_GRAPHICS_BRIDGE", "") != "") { return true }
+        return self.mac && f.exists(__zargv_env("HOME", "") + "/.zl/graphics/bridge.so")
+    }
+
+    string start_audio(self, wav) {
+        player = "ffplay -nodisp -autoexit -v quiet "
+        if (self.mac) { player = "afplay " }
+        return __re_replace(__media_capture(player + self.q(wav) + " >/dev/null 2>&1 & echo $!"), "\\s+", "")
+    }
+
+    void stop_audio(self, pid) {
+        if (pid != "") { __media_run("kill " + pid + " 2>/dev/null") }
+    }
+
+    // any sound file -> a temporary wav (what afplay always understands)
+    string to_wav(self, path) {
+        k = self.kind_of(path)
+        if (k == "zp3" || k == "zp4") { return self.zp_wav(path) }
+        wav = self.temp_file(".wav")
+        __media_run("ffmpeg -v quiet -y -i " + self.q(path) + " -vn -ac 2 -ar 44100 " + self.q(wav))
+        return wav
+    }
+
+    // sound of a zp3 file / inside a zp4 -> temporary raw s16le stereo 44.1 kHz ("" if none).
+    // Decoded by the native codec on every core.
+    string zp_sound(self, path) {
+        raw = self.temp_file(".raw")
+        int at = 0
+        if (self.kind_of(path) == "zp4") { at = -1 }
+        if (__zp3_decode(path, at, raw) <= 0) {
+            if (f.exists(raw)) { f.delete(raw) }
+            return ""
+        }
+        return raw
+    }
+
+    string zp_wav(self, path) {
+        raw = self.zp_sound(path)
+        if (raw == "") { return "" }
+        wav = self.temp_file(".wav")
+        __media_run("ffmpeg -v quiet -y -f s16le -ar 44100 -ac 2 -i " + self.q(raw) + " " + self.q(wav))
+        f.delete(raw)
+        return wav
+    }
+
+    // any file's sound -> temporary raw s16le stereo 44.1 kHz ("" if none)
+    string sound_raw(self, path) {
+        k = self.kind_of(path)
+        if (k == "zp3" || k == "zp4") { return self.zp_sound(path) }
+        raw = self.temp_file(".raw")
+        __media_run("ffmpeg -v quiet -y -i " + self.q(path) + " -vn -f s16le -ac 2 -ar 44100 " + self.q(raw))
+        if (!f.exists(raw)) { return "" }
+        if (f.size(raw) == 0) {
+            f.delete(raw)
+            return ""
+        }
+        return raw
+    }
+
+    void play_audio(self, path) {
+        wav = self.to_wav(path)
+        if (!f.exists(wav)) {
+            log("[media] no sound in ", path)
+            return
+        }
+        log("[media] playing ", path)
+        if (self.mac) { __media_run("afplay " + self.q(wav)) }
+        else { __media_run("ffplay -nodisp -autoexit -v quiet " + self.q(wav)) }
+        f.delete(wav)
+    }
+
+    // open ZL's window that fits the screen, for a picture of pw x ph
+    void open_window(self, pw, ph, title) {
+        float k = 1.0
+        if (pw > self.win_w) { k = float(self.win_w) / pw }
+        if (ph * k > self.win_h) { k = float(self.win_h) / ph }
+        window_open(int(pw * k), int(ph * k), title)
+    }
+
+    // show frames in time; late frames are skipped so the picture keeps up with the sound
+    bool show_frame(self, buf, pw, ph, fps, start, i) {
+        float target = start + i / fps
+        float now = __media_now()
+        if (now > target + 1.0 / fps) { return window_running() }
+        if (target > now) { __media_sleep(target - now) }
+        window_present(buf, pw, ph)
+        return window_running()
+    }
+
+    void play_window(self, path) {
+        m = self.open(path)
+        if (m == None) { return }
+        if (!m.has_video) {
+            self.play_audio(path)
+            return
+        }
+        int W = m.width
+        int H = m.height
+        float fps = m.fps
+        if (fps <= 0.0) { fps = 30.0 }
+        rate = " -fps_mode passthrough"
+        if (self.fps > 0 && float(self.fps) < fps) {
+            fps = float(self.fps)
+            rate = " -vf fps=" + string(self.fps)
+        }
+        if (self.fps > 0) { fps = float(self.fps) }
+        // picture size: the video size, or the media.graphics() size (same shape)
+        int pw = W
+        int ph = H
+        if (self.width > 0) {
+            float s = float(self.width) / W
+            float s2 = float(self.height) / H
+            if (s2 < s) { s = s2 }
+            pw = int(W * s / 2) * 2
+            ph = int(H * s / 2) * 2
+        }
+        self.open_window(pw, ph, "ZL Media - " + __re_replace(path, "^.*/", ""))
+        buf = buffer_alloc(pw * ph * 4)
+        vf = "scale=" + string(pw) + ":" + string(ph) + ":flags=" + self.scaler
+        if (self.fps > 0) { vf = vf + ",fps=" + string(self.fps) }
+        pipe = __media_popen("ffmpeg -v quiet" + self.hw_in() + " -i " + self.q(path) + " -vf " + self.q(vf) + " -f rawvideo -pix_fmt rgba -", "r")
+        pid = ""
+        wav = ""
+        if (m.has_audio) {
+            wav = self.to_wav(path)
+            pid = self.start_audio(wav)
+        }
+        log("[media] playing ", path, " (", pw, " x ", ph, " @ ", fps, " fps) - close the window to stop")
+        float start = __media_now()
+        int i = 0
+        int size = pw * ph * 4
+        while (__media_pipe_to_buffer(pipe, buf) == size) {
+            if (!self.show_frame(buf, pw, ph, fps, start, i)) { break }
+            i += 1
+        }
+        __media_close(pipe)
+        self.stop_audio(pid)
+        if (wav != "") { f.delete(wav) }
+        buffer_free(buf)
+    }
+
+    // ---------------- the full player (buttons, seek bar, volume, fullscreen) ----------------
+    // video is decoded at its own size (or the media.graphics size) with the sharpest scaler,
+    // and the window scales it smoothly for the screen (Retina sharp)
+    int start_decoder(self, path, at_time, pw, ph) {
+        vf = "scale=" + string(pw) + ":" + string(ph) + ":flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp"
+        if (self.fps > 0) { vf = vf + ",fps=" + string(self.fps) }
+        elif (self.play_fps > 0.0) { vf = vf + ",fps=" + string(self.play_fps) }
+        ss = ""
+        if (at_time > 0.0) { ss = " -ss " + string(at_time) }
+        return __media_popen("ffmpeg -v quiet" + self.hw_in() + ss + " -i " + self.q(path) + " -vf " + self.q(vf) + " -f rawvideo -pix_fmt rgba -", "r")
+    }
+
+    // where the AI layer / media.graphics wants the picture: [width, height] or [0, 0]
+    array target_size(self, W, H) {
+        if (self.width > 0) { return [self.width, self.height] }
+        if (self.use_ai) {
+            float s = 3840.0 / W
+            float s2 = 2160.0 / H
+            if (s2 < s) { s = s2 }
+            if (s > 1.0) { return [int(W * s / 2) * 2, int(H * s / 2) * 2] }
+            return [W, H]
+        }
+        return [0, 0]
+    }
+
+    // the hardware player (macOS AVFoundation): h264 / hevc / prores up to 4k and 8k, smooth, low CPU
+    bool play_native(self, path) {
+        m = self.open(path)
+        if (m == None || !m.has_video) { return false }
+        size = self.target_size(m.width, m.height)
+        if (__mp_open_av(path, "ZL Media - " + __re_replace(path, "^.*/", ""), self.use_ai, size[0], size[1]) != 0) { return false }
+        float dur = m.duration
+        log("[media] playing ", path, " (", m.width, " x ", m.height, ", hardware decoding)  space: pause, arrows: seek / volume, f: fullscreen")
+        if (self.use_ai) { log("[media] AI layer on: picture ", size[0], " x ", size[1]) }
+        bool playing = true
+        bool ended = false
+        __mp_play(true)
+        float last = -1.0
+        while (true) {
+            int ev = __mp_poll()
+            if (ev == 3) { break }
+            if (ev == 1) {
+                if (ended) {
+                    __mp_seek(0.0)
+                    ended = false
+                    playing = true
+                } else { playing = !playing }
+                __mp_play(playing)
+            }
+            if (ev == 2) {
+                __mp_seek(__mp_seek_target())
+                ended = false
+                if (!playing) {
+                    playing = true
+                    __mp_play(true)
+                }
+            }
+            float now = __mp_time()
+            if (playing && dur > 0.0 && now >= dur - 0.05 && __mp_audio_playing() == 0) {
+                ended = true
+                playing = false
+                __mp_play(false)
+            }
+            if (now - last > 0.2 || now < last) {
+                __mp_set_time(now)
+                last = now
+            }
+            __media_sleep(0.03)
+        }
+        __mp_close()
+        return true
+    }
+
+    void play_ui(self, path) {
+        if (self.mac && self.kind_of(path) != "zp4" && self.play_native(path)) { return }
+        kind = self.kind_of(path)
+        bool zp4 = kind == "zp4"
+        int W = 0
+        int H = 0
+        float fps = 30.0
+        float dur = 0.0
+        wav = ""
+        int zh = -1
+        if (zp4) {
+            zh = __zp4_open(path)
+            if (zh < 0) {
+                log("[media] not a zp4 file: ", path)
+                return
+            }
+            zinfo = __zp4_info(zh)
+            W = int(zinfo[0])
+            H = int(zinfo[1])
+            fps = float(zinfo[2])
+            if (fps <= 0.0) { fps = 30.0 }
+            dur = float(zinfo[3]) / fps
+            wav = self.zp_wav(path)
+        } else {
+            m = self.open(path)
+            if (m == None) { return }
+            if (!m.has_video) {
+                self.play_audio(path)
+                return
+            }
+            W = m.width
+            H = m.height
+            if (m.fps > 0.0) { fps = m.fps }
+            dur = m.duration
+            if (m.has_audio) { wav = self.to_wav(path) }
+        }
+        if (self.fps > 0) { fps = float(self.fps) }
+        self.play_fps = fps
+        int pw = W
+        int ph = H
+        if (self.width > 0 && !zp4) {
+            float s = float(self.width) / W
+            float s2 = float(self.height) / H
+            if (s2 < s) { s = s2 }
+            pw = int(W * s / 2) * 2
+            ph = int(H * s / 2) * 2
+        }
+        __mp_open(pw, ph, "ZL Media - " + __re_replace(path, "^.*/", ""))
+        __mp_duration(dur)
+        if (self.use_ai) {
+            ai_size = self.target_size(pw, ph)
+            __mp_set_ai(true, ai_size[0], ai_size[1])
+            log("[media] AI layer on: picture ", ai_size[0], " x ", ai_size[1])
+        }
+        bool has_audio = false
+        if (wav != "") { has_audio = __mp_audio(wav) == 0 }
+        buf = buffer_alloc(pw * ph * 4)
+        int size = pw * ph * 4
+        int n = W * H * 3
+        // decoder state
+        int pipe = -1
+        if (!zp4) { pipe = self.start_decoder(path, 0.0, pw, ph) }
+        bool playing = true
+        bool ended = false
+        __mp_play(true)
+        float offset = 0.0
+        int i = 0
+        float base = 0.0
+        float started = __media_now()
+        float now = 0.0
+        float last_ui = -1.0
+        log("[media] playing ", path, " (", pw, " x ", ph, " @ ", fps, " fps)  space: pause, arrows: seek / volume, f: fullscreen")
+        while (true) {
+            int ev = __mp_poll()
+            if (ev == 3) { break }
+            float seek_to = -1.0
+            if (ev == 1) {
+                if (ended) {
+                    seek_to = 0.0
+                    ended = false
+                } else {
+                    playing = !playing
+                    if (playing) { started = __media_now() } else { base = now }
+                    __mp_play(playing)
+                }
+            }
+            if (ev == 2) { seek_to = __mp_seek_target() }
+            if (seek_to >= 0.0) {
+                // jump: restart the decoder at the new time
+                if (zp4) {
+                    i = int(seek_to * fps)
+                    __zp4_seek(zh, i)
+                    offset = 0.0
+                } else {
+                    __media_close(pipe)
+                    pipe = self.start_decoder(path, seek_to, pw, ph)
+                    offset = seek_to
+                    i = 0
+                }
+                base = seek_to
+                started = __media_now()
+                now = seek_to
+                __mp_seek(seek_to)
+                if (!playing) {
+                    playing = true
+                    __mp_play(true)
+                }
+            }
+            if (!playing) {
+                __media_sleep(0.02)
+                continue
+            }
+            // clock: the sound's own time when it plays, otherwise a timer
+            now = base + (__media_now() - started)
+            if (has_audio && __mp_audio_playing() == 1) {
+                now = __mp_time()
+                base = now
+                started = __media_now()
+            }
+            float ft = offset + i / fps
+            if (ft <= now) {
+                bool got = false
+                if (zp4) {
+                    got = __zp4_read(zh, buf) == size
+                } else {
+                    got = __media_pipe_to_buffer(pipe, buf) == size
+                }
+                if (!got) {
+                    ended = true
+                    playing = false
+                    base = dur
+                    __mp_play(false)
+                    __mp_set_time(dur)
+                    continue
+                }
+                // a frame that is already too late is skipped so the picture keeps up
+                if (ft >= now - 1.5 / fps) { __mp_frame(buf, pw, ph) }
+                i += 1
+            } else {
+                wait = ft - now
+                if (wait > 0.004) { wait = 0.004 }
+                __media_sleep(wait)
+            }
+            if (now - last_ui > 0.2 || now < last_ui) {
+                __mp_set_time(now)
+                last_ui = now
+            }
+        }
+        if (pipe >= 0) { __media_close(pipe) }
+        if (zh >= 0) { __zp4_close(zh) }
+        __mp_close()
+        if (wav != "") { f.delete(wav) }
+        buffer_free(buf)
+    }
+
+    void play_zp4_window(self, path) {
+        int h = __zp4_open(path)
+        if (h < 0) {
+            log("[media] not a zp4 file: ", path)
+            return
+        }
+        info = __zp4_info(h)
+        int W = int(info[0])
+        int H = int(info[1])
+        float fps = float(info[2])
+        if (fps <= 0.0) { fps = 30.0 }
+        wav = self.zp_wav(path)
+        self.open_window(W, H, "ZL Media - " + __re_replace(path, "^.*/", ""))
+        buf = buffer_alloc(W * H * 4)
+        pid = ""
+        if (wav != "") { pid = self.start_audio(wav) }
+        log("[media] playing ", path, " (", W, " x ", H, " @ ", fps, " fps, native decoder) - close the window to stop")
+        float start = __media_now()
+        int i = 0
+        while (__zp4_read(h, buf) > 0) {
+            if (!self.show_frame(buf, W, H, fps, start, i)) { break }
+            i += 1
+        }
+        self.stop_audio(pid)
+        if (wav != "") { f.delete(wav) }
+        buffer_free(buf)
+        __zp4_close(h)
+    }
+
+    bool has(self, program) { return __media_capture("command -v " + program) != "" }
+
+    bool use_mpv(self) {
+        if (self.app == "ffplay") { return false }
+        if (self.has("mpv")) { return true }
+        if (self.app == "mpv") { log("[media] mpv is not installed:  brew install mpv   (Linux: sudo apt install mpv)") }
+        return false
+    }
+
+    // which codec / size a video has: [codec, width, height]
+    any probe(self, path) {
+        out = __re_replace(__media_capture("ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 " + self.q(path) + " 2>/dev/null"), "\\s+$", "")
+        parts = __re_split(out, ",")
+        if (len(parts) < 3) { return ["", 0, 0] }
+        return [parts[0], int(parts[1]), int(parts[2])]
+    }
+
+    // can this computer decode the codec in hardware?
+    bool hw_codec(self, codec) {
+        if (self.device == "cpu") { return false }
+        if (codec == "h264" || codec == "hevc" || codec == "prores" || codec == "mpeg2video" || codec == "mjpeg") { return true }
+        if (codec == "vp9") { return self.mac && __re_find(__media_capture("uname -m"), "arm64") != "" }
+        if (codec == "av1") {
+            if (!self.mac) { return self.device == "cuda" }
+            // Apple chips decode AV1 from M3 on
+            return __re_find(__media_capture("sysctl -n machdep.cpu.brand_string 2>/dev/null"), "M[3-9]") != ""
+        }
+        return false
+    }
+
+    // mpv: a real player window with buttons, seek bar, volume, playlist (on-screen controller).
+    // Settings follow the video: small videos get GPU upscaling + smooth interpolation,
+    // big (1440p+) or software-decoded videos get the lightest, fastest path.
+    string mpv(self, path = "") {
+        cmd = "mpv --force-window=yes --osc=yes --title=ZL-Player --input-ipc-server=" + self.q(self.sock)
+        cmd = cmd + " --profile=fast --vo=gpu-next --hwdec=auto"
+        if (self.device == "cpu") { cmd = cmd + " --hwdec=no" }
+        cmd = cmd + " --cache=yes --demuxer-max-bytes=512MiB --demuxer-readahead-secs=20 --vd-lavc-threads=0 --vd-lavc-dr=yes --framedrop=vo"
+        bool light = false
+        if (path != "" && f.exists(path)) {
+            info = self.probe(path)
+            bool hw = self.hw_codec(info[0])
+            bool big = info[1] * info[2] >= 2560 * 1440
+            if (!hw) {
+                light = true
+                cmd = cmd + " --vd-lavc-fast --vd-lavc-skiploopfilter=all"
+                if (big) {
+                    log("[media] ", info[0], " ", info[1], "x", info[2], ": this computer decodes it in software, so it can stutter.")
+                    log("[media]   for smooth playback convert it once:  media.convert(video, \"mp4\")  (hardware h264/hevc)")
+                }
+            }
+            if (big) { light = true }
+        }
+        if (light) {
+            cmd = cmd + " --scale=bilinear --cscale=bilinear --dscale=bilinear --interpolation=no --video-sync=audio"
+        } else {
+            cmd = cmd + " --video-sync=display-resample --interpolation=yes --tscale=oversample"
+            if (self.use_ai) { cmd = cmd + " --scale=ewa_lanczossharp --cscale=spline36 --dscale=mitchell --sigmoid-upscaling=yes --deband=yes" }
+            elif (self.scaler == "lanczos") { cmd = cmd + " --scale=spline36 --cscale=bilinear" }
+            else { cmd = cmd + " --scale=bilinear --cscale=bilinear" }
+        }
+        if (self.fullscreen) { cmd = cmd + " --fs" }
+        cmd = cmd + " --autofit-larger=90%x90%"
+        return cmd
+    }
+
+    // ---------------- controls (while a player runs in the background) ----------------
+    string send(self, json) {
+        return __media_capture("printf '%s\\n' " + self.q(json) + " | nc -U -w 1 " + self.q(self.sock) + " 2>/dev/null")
+    }
+    void pause(self) { self.send("{\"command\":[\"set_property\",\"pause\",true]}") }
+    void resume(self) { self.send("{\"command\":[\"set_property\",\"pause\",false]}") }
+    void toggle(self) { self.send("{\"command\":[\"cycle\",\"pause\"]}") }
+    void seek(self, seconds) { self.send("{\"command\":[\"seek\"," + string(seconds) + ",\"absolute\"]}") }
+    void skip(self, seconds) { self.send("{\"command\":[\"seek\"," + string(seconds) + ",\"relative\"]}") }
+    void volume(self, level) { self.send("{\"command\":[\"set_property\",\"volume\"," + string(level) + "]}") }
+    void next(self) { self.send("{\"command\":[\"playlist-next\"]}") }
+    void prev(self) { self.send("{\"command\":[\"playlist-prev\"]}") }
+    void stop(self) { self.send("{\"command\":[\"quit\"]}") }
+    void fullscreen_toggle(self) { self.send("{\"command\":[\"cycle\",\"fullscreen\"]}") }
+    float position(self) {
+        found = __re_groups(self.send("{\"command\":[\"get_property\",\"time-pos\"]}"), "\"data\":([0-9.eE+-]+)")
+        if (len(found) == 0) { return -1.0 }
+        return float(found[0])
+    }
+    bool playing(self) { return self.send("{\"command\":[\"get_property\",\"pause\"]}") != "" }
+
+    // play many files with next / previous buttons
+    void playlist(self, paths, wait = true) {
+        if (!self.use_mpv()) {
+            for (p in paths) { self.play(p) }
+            return
+        }
+        files = ""
+        for (p in paths) { files = files + " " + self.q(p) }
+        bg = ""
+        if (!wait) { bg = " >/dev/null 2>&1 &" }
+        __media_run(self.mpv() + files + bg)
+    }
+
+    // formats the player understands (everything ffmpeg / VLC can open)
+    void formats(self) {
+        log("video: mp4 m4v mov mkv webm avi wmv asf flv f4v 3gp 3g2 ts m2ts mts vob mpg mpeg ogv rm rmvb mxf dv nut y4m gif hevc h264")
+        log("audio: mp3 aac m4a wav flac alac ogg oga opus wma ape wv mka ac3 eac3 dts amr aiff au mpc tta spx caf")
+        log("zl:    zp3 zp4")
+        log("also: DVD / Blu-ray folders, http / rtsp / hls streams (mpv), subtitles srt ass ssa vtt")
+    }
+
+    // ---------------- settings ----------------
+
+    // media.graphics("4k") / ("8k") / ("1080p") / ("auto")  or  media.graphics(3840, 2160, true, 60)
+    void graphics(self, size = "auto", height = 0, fullscreen = false, fps = 0) {
+        if (typeof(size) == "string") {
+            s = size
+            if (s == "8k") {
+                self.width = 7680
+                self.height = 4320
+            } elif (s == "4k") {
+                self.width = 3840
+                self.height = 2160
+            } elif (s == "1440p" || s == "2k") {
+                self.width = 2560
+                self.height = 1440
+            } elif (s == "1080p") {
+                self.width = 1920
+                self.height = 1080
+            } elif (s == "720p") {
+                self.width = 1280
+                self.height = 720
+            } else {
+                self.width = 0
+                self.height = 0
+            }
+        } else {
+            self.width = size
+            self.height = height
+        }
+        self.fullscreen = fullscreen
+        self.fps = fps
+        if (self.width > 0) { log("[media] picture: ", self.width, " x ", self.height, " (", self.scaler, " scaling)") }
+    }
+
+    // smoothness of up / down scaling: "lanczos" (sharpest), "bicubic", "bilinear" (fastest)
+    void scaling(self, kind) { self.scaler = kind }
+
+    // which hardware decodes / encodes: "metal" (Apple), "cuda" (NVIDIA), "cpu", "auto"
+    void component(self, name) {
+        if (name == "metal" && !self.mac) {
+            log("[media] metal is only on Mac, using cpu")
+            self.device = "cpu"
+            return
+        }
+        if (name == "cuda" && self.mac) {
+            log("[media] cuda needs an NVIDIA card (not on Mac), using metal")
+            self.device = "metal"
+            return
+        }
+        self.device = name
+    }
+
+    // AI layer: makes the picture sharper and cleaner while it plays (noise cleanup, high quality
+    // upscale to 4k, detail sharpening, automatic tone / colour from Apple's image analysis).
+    // If your program also has a variable `api` (and optionally `api_key`), convert / create send
+    // files to that API as well.
+    // AI layer.
+    //   media.ai(true)                    on: sharper picture while playing; convert / create make the
+    //                                     video bigger and sharper with a local AI model (no API, no internet
+    //                                     after the first download)
+    //   media.ai("realesrgan-x4plus")     the same, with another model:
+    //       "realesr-animevideov3"    (default) fast, made for video, 2x / 3x / 4x
+    //       "realesrgan-x4plus"       best for real photos / films, slow, 4x
+    //       "realesrgan-x4plus-anime" drawings / anime, 4x
+    //   media.ai(false)                   off
+    // If the program has  api = "https://..."  convert / create send the file there instead.
+    void ai(self, on = true) {
+        bool want = true
+        if (typeof(on) == "string") { self.ai_model = on }
+        else { want = on }
+        self.use_ai = want
+        if (!want) {
+            log("[media] AI layer: off")
+            return
+        }
+        a = __main_var("api")
+        if (a != None && a != "") {
+            self.api = a
+            k = __main_var("api_key")
+            if (k != None) { self.api_key = k }
+            log("[media] AI layer: on (player) + API: ", self.api, " (convert / create)")
+        } else {
+            self.api = ""
+            log("[media] AI layer: on (player) + local model ", self.ai_model, " (convert / create)")
+        }
+    }
+
+    // ---------------- helpers ----------------
+
+    // make the folder of a file if it does not exist yet
+    void ensure_dir(self, path) {
+        parent = __re_replace(path, "/[^/]*$", "")
+        if (parent != path && parent != "" && !f.exists(parent)) { f.mkdir(parent) }
+    }
+
+    string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
+
+    string kind_of(self, path) {
+        ints head = __media_readfile_head(path)
+        if (zp_is(head, 3)) { return "zp3" }
+        if (zp_is(head, 4)) { return "zp4" }
+        e = __re_replace(path, "^.*\\.", "")
+        if (e == path) { return "" }
+        // a small zp4 is a Matroska file inside (marked ZL=zp4): every player can read it
+        if (__lower(e) == "zp4" && len(head) >= 4 && head[0] == 26 && head[1] == 69) { return "mkv" }
+        return e
+    }
+
+    // zp4 kind: "small" (default) keeps the video's own compressed picture (no quality loss
+    // against the file you give it, about the same size); "lossless" stores every pixel (huge)
+    void zp4_mode(self, mode) {
+        self.zp4_kind = mode
+        log("[media] zp4: ", mode)
+    }
+
+    void zp4_small(self, path, out) {
+        m = self.open(path)
+        if (m == None || !m.has_video) {
+            log("[media] no video in ", path)
+            return
+        }
+        vf = self.scale_filter()
+        bool fits = vf == "" || ((m.width == self.width || m.height == self.height) && (self.fps <= 0 || int(m.fps + 0.5) == self.fps))
+        if (fits) {
+            log("[media] ", path, " -> zp4 (small: the picture is kept as it is, nothing is re-encoded)")
+            self.ffmpeg_bar("-y -i " + self.q(path) + " -map 0:v:0 -map 0:a? -c copy -metadata ZL=zp4 -f matroska " + self.q(out), "zp4", m.duration)
+            if (f.exists(out) && f.size(out) > 0) { return }
+        }
+        enc = " -c:v libx265 -crf 16 -preset medium -x265-params log-level=error -c:a copy"
+        if (self.mac && self.device != "cpu") { enc = " -c:v hevc_videotoolbox -q:v 75 -tag:v hvc1 -c:a copy" }
+        opt = ""
+        if (vf != "") { opt = " -vf " + self.q(vf) }
+        log("[media] ", path, " -> zp4 (small, new size: HEVC on the hardware)")
+        self.ffmpeg_bar("-y" + self.hw_in() + " -i " + self.q(path) + " -map 0:v:0 -map 0:a?" + opt + enc + " -metadata ZL=zp4 -f matroska " + self.q(out), "zp4", m.duration)
+    }
+
+    string hw_in(self) {
+        if (self.device == "metal" || (self.device == "auto" && self.mac)) { return " -hwaccel videotoolbox" }
+        if (self.device == "cuda") { return " -hwaccel cuda" }
+        return ""
+    }
+
+    string video_encoder(self, kind) {
+        if (kind == "mp4" || kind == "mov" || kind == "mkv") {
+            if (self.device == "metal" || (self.device == "auto" && self.mac)) { return " -c:v hevc_videotoolbox -q:v 65 -tag:v hvc1 -c:a aac -b:a 192k" }
+            if (self.device == "cuda") { return " -c:v h264_nvenc -preset p5" }
+            return " -c:v libx264 -preset veryfast -crf 18"
+        }
+        return ""
+    }
+
+    string scale_filter(self) {
+        if (self.width <= 0) { return "" }
+        v = "scale=" + string(self.width) + ":" + string(self.height) + ":flags=" + self.scaler + ":force_original_aspect_ratio=decrease"
+        if (self.fps > 0) { v = v + ",fps=" + string(self.fps) }
+        return v
+    }
+
+    string player(self) {
+        cmd = "ffplay -v quiet -autoexit -window_title ZL"
+        if (self.device == "metal") { cmd = "SDL_RENDER_DRIVER=metal " + cmd }
+        if (self.device == "cuda") { cmd = "SDL_RENDER_DRIVER=opengl " + cmd }
+        if (self.fullscreen) { cmd = cmd + " -fs" }
+        if (self.width > 0) { cmd = cmd + " -x " + string(self.width) + " -y " + string(self.height) }
+        sf = self.scale_filter()
+        if (sf != "") { cmd = cmd + " -vf " + self.q(sf) }
+        return cmd
+    }
+
+    bool need_ffmpeg(self) {
+        if (__media_capture("command -v ffmpeg") == "") {
+            log("[media] ffmpeg is needed. Install it:  brew install ffmpeg   (Linux: sudo apt install ffmpeg)")
+            return false
+        }
+        return true
+    }
+
+    string temp_file(self, ending) {
+        return self.temp + "/zl-media-" + string(int(rand() * 1000000000)) + ending
+    }
+
+    // ---------------- open ----------------
+
+    any open(self, path) {
+        if (!f.exists(path)) {
+            log("[media] file not found: ", path)
+            return None
+        }
+        m = MediaFile(path, self.kind_of(path))
+        if (m.type == "zp3") {
+            ints h = __media_readfile_head(path)
+            m.has_audio = true
+            if (len(h) >= 14 && zp3_rate(h) > 0) { m.duration = float(zp3_frames(h)) / zp3_rate(h) }
+            return m
+        }
+        if (m.type == "zp4") {
+            int zh = __zp4_open(path)
+            if (zh < 0) { return m }
+            info = __zp4_info(zh)
+            __zp4_close(zh)
+            m.has_video = true
+            m.width = int(info[0])
+            m.height = int(info[1])
+            m.fps = float(info[2])
+            m.has_audio = int(info[4]) >= 0
+            if (m.fps > 0.0) { m.duration = float(info[3]) / m.fps }
+            return m
+        }
+        info = __media_capture("ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate,avg_frame_rate -of compact " + self.q(path) + " 2>/dev/null")
+        dur = __re_groups(info, "duration=([0-9.]+)")
+        if (len(dur) > 0) { m.duration = float(dur[0]) }
+        m.has_audio = __re_find(info, "codec_type=audio") != ""
+        if (__re_find(info, "codec_type=video") != "") {
+            m.has_video = true
+            m.width = int(__re_groups(info, "width=([0-9]+)")[0])
+            m.height = int(__re_groups(info, "height=([0-9]+)")[0])
+            fr = __re_groups(info, "avg_frame_rate=([0-9]+)/([0-9]+)")
+            if (len(fr) != 2 || fr[0] == "0" || fr[1] == "0") { fr = __re_groups(info, "r_frame_rate=([0-9]+)/([0-9]+)") }
+            if (len(fr) == 2 && fr[1] != "0") { m.fps = float(fr[0]) / float(fr[1]) }
+        }
+        return m
+    }
+
+    // ---------------- play ----------------
+
+    void play(self, path, decode = "", wait = true) {
+        stream = __re_find(path, "^[a-z]+://") != ""
+        if (!stream && !f.exists(path)) {
+            log("[media] file not found: ", path)
+            return
+        }
+        if (!self.need_ffmpeg()) { return }
+        kind = decode
+        if (kind == "") { kind = self.kind_of(path) }
+        source = path
+        if (self.use_ai && self.api != "" && !stream && kind != "zp3" && kind != "zp4") { source = self.enhance(path) }
+        bg = ""
+        if (!wait) { bg = " >/dev/null 2>&1 &" }
+        if (self.app != "mpv" && self.app != "ffplay" && !stream && kind != "zp3" && __mp_ok()) {
+            self.play_ui(source)
+            return
+        }
+        if (self.window_ok() && !stream) {
+            if (kind == "zp4") { self.play_zp4_window(source) }
+            elif (kind == "zp3") { self.play_audio(source) }
+            else { self.play_window(source) }
+            return
+        }
+        if (self.use_mpv()) {
+            if (kind == "zp4" && __mp_ok()) {
+                // mpv can only get a zp4 as a stream (no seeking), ZL's own window can seek
+                log("[media] zp4 opens in ZL's window (space = pause, arrows = seek)")
+                self.play_ui(source)
+                return
+            }
+            if (kind == "zp3") {
+                wav = self.zp_wav(path)
+                if (wav != "") {
+                    __media_run(self.mpv(wav) + " " + self.q(wav))
+                    f.delete(wav)
+                }
+                return
+            }
+            if (kind == "zp4") {
+                self.zp4_or_zp3_to_player(path, kind, self.mpv() + " -" + bg)
+                return
+            }
+            fmt = ""
+            if (decode != "") { fmt = " --demuxer-lavf-format=" + self.ff_format(decode) }
+            __media_run(self.mpv(source) + fmt + " " + self.q(source) + bg)
+            return
+        }
+        if (kind == "zp3") {
+            raw = self.zp_sound(path)
+            if (raw != "") {
+                __media_run(self.player() + " -f s16le -ar 44100 -ch_layout stereo " + self.q(raw))
+                f.delete(raw)
+            }
+            return
+        }
+        if (kind == "zp4") {
+            self.zp4_to(path, "- | " + self.player() + " -", "nut")
+            return
+        }
+        // everything else: ffplay decodes with the format we were told (or finds it itself)
+        fmt = ""
+        if (decode != "") { fmt = " -f " + self.ff_format(decode) }
+        __media_run(self.player() + fmt + " " + self.q(source) + bg)
+    }
+
+    // our formats are decoded by ZL and streamed into the player
+    void zp4_or_zp3_to_player(self, path, kind, player) {
+        if (kind == "zp4") {
+            self.zp4_to(path, "- | " + player, "nut")
+            return
+        }
+        raw = self.zp_sound(path)
+        if (raw == "") { return }
+        __media_run("ffmpeg -v quiet -f s16le -ar 44100 -ch_layout stereo -i " + self.q(raw) + " -f nut - | " + player)
+        f.delete(raw)
+    }
+
+    string ff_format(self, kind) {
+        if (kind == "mp4" || kind == "m4a" || kind == "mov") { return "mov" }
+        if (kind == "mkv" || kind == "webm") { return "matroska" }
+        if (kind == "ogg") { return "ogg" }
+        return kind
+    }
+
+    string layout(self, channels) {
+        if (channels == 1) { return "mono" }
+        return "stereo"
+    }
+
+    void write_pcm(self, path, pcm) {
+        ints p = pcm
+        raw = ints(len(p) * 2)
+        mc_pcm_to_bytes(p, len(p), raw)
+        __media_writefile(path, raw)
+    }
+
+    // decode any audio file to 16-bit stereo 44.1 kHz samples
+    ints read_pcm(self, path) {
+        raw = self.sound_raw(path)
+        if (raw == "") { return ints(0) }
+        ints b = __media_readfile(raw)
+        f.delete(raw)
+        pcm = ints(len(b) / 2)
+        mc_bytes_to_pcm(b, len(b), pcm)
+        return pcm
+    }
+
+    // ---------------- convert ----------------
+
+    // media.convert("a.mp3", "zp3"), ("a.zp3", "mp3"), ("film.mp4", "zp4"), ("film.zp4", "mp4") ...
+    string convert(self, path, to, target = "") {
+        if (!f.exists(path)) {
+            log("[media] file not found: ", path)
+            return ""
+        }
+        if (!self.need_ffmpeg()) { return "" }
+        out = target
+        if (out == "") { out = __re_replace(path, "\\.[A-Za-z0-9]+$", "") + "." + to }
+        if (out == path) { out = __re_replace(path, "\\.[A-Za-z0-9]+$", "") + "_new." + to }
+        self.ensure_dir(out)
+        from = self.kind_of(path)
+        source = path
+        made = ""
+        if (self.use_ai && from == "zp4") {
+            // zp4 -> a normal video first, so the AI can work on it
+            made = self.temp_file(".mp4")
+            log("[media] zp4 -> video for the AI ...")
+            self.zp4_to(path, self.q(made), "")
+            if (f.exists(made)) {
+                path = made
+                from = "mp4"
+            }
+        }
+        if (self.use_ai && from != "zp3" && from != "zp4") { source = self.enhance(path) }
+        if (to == "zp3") {
+            log("[media] ", path, " -> zp3 ...")
+            raw = self.sound_raw(source)
+            if (raw != "") {
+                __zp3_encode(raw, out, "file")
+                f.delete(raw)
+            }
+        } elif (to == "zp4") {
+            if (self.zp4_kind == "lossless") { self.video_to_zp4(source, out) }
+            else { self.zp4_small(source, out) }
+        } elif (from == "zp3") {
+            raw = self.zp_sound(path)
+            if (raw != "") {
+                __media_run("ffmpeg -v quiet -y -f s16le -ar 44100 -ac 2 -i " + self.q(raw) + " " + self.q(out))
+                f.delete(raw)
+            }
+        } elif (from == "zp4") {
+            self.zp4_to(path, self.q(out), "")
+        } else {
+            vf = self.scale_filter()
+            opt = ""
+            if (vf != "") { opt = " -vf " + self.q(vf) }
+            self.ffmpeg_bar("-y" + self.hw_in() + " -i " + self.q(source) + opt + self.video_encoder(to) + " " + self.q(out), to, self.seconds_of(source))
+            if (!f.exists(out) && self.device != "cpu" && self.device != "auto") {
+                log("[media] ", self.device, " did not work here, trying cpu")
+                old = self.device
+                self.device = "cpu"
+                self.ffmpeg_bar("-y -i " + self.q(source) + opt + self.video_encoder(to) + " " + self.q(out), to, self.seconds_of(source))
+                self.device = old
+            }
+        }
+        if (made != "" && f.exists(made)) { f.delete(made) }
+        if (source != path && __re_find(source, "_ai\\.mp4$") != "" && (to != "mp4" || made != "") && f.exists(source)) { f.delete(source) }
+        if (!f.exists(out)) {
+            log("[media] could not convert ", path, " to ", to)
+            return ""
+        }
+        log("[media] ", path, " -> ", out, " (", f.size(out), " bytes)")
+        return out
+    }
+
+    // ---------------- progress bar ----------------
+    // [media] zp4  [##########----------]  48%  1320/2750 frames  41.2 fps  left 0:35
+    void progress(self, label, done, total, unit, started) {
+        float now = __media_now()
+        if (done < total && now - self.last_bar < 0.25) { return }
+        self.last_bar = now
+        float spent = now - started
+        if (spent < 0.001) { spent = 0.001 }
+        float speed = float(done) / spent
+        line = "[media] " + label + " "
+        if (total > 0) {
+            int pct = done * 100 / total
+            if (pct > 100) { pct = 100 }
+            bar = ""
+            int i = 0
+            while (i < 20) {
+                if (i < pct / 5) { bar = bar + "#" } else { bar = bar + "-" }
+                i += 1
+            }
+            line = line + "[" + bar + "] " + string(pct) + "% " + string(done) + "/" + string(total)
+            if (speed > 0.0 && done < total) { line = line + " EST: " + self.clock(int(float(total - done) / speed)) }
+        } else {
+            line = line + string(done) + " " + unit
+        }
+        line = line + " " + string(int(speed)) + " " + unit + "/s"
+        __status(line)
+    }
+
+    void progress_end(self) { __print("\n") }
+
+    int cols(self) {
+        c = __re_replace(__media_capture("tput cols 2>/dev/null"), "[^0-9]", "")
+        if (c == "" || int(c) < 20) { return 79 }
+        return int(c) - 1
+    }
+
+    string clock(self, seconds) {
+        int h = seconds / 3600
+        int m = seconds / 60 % 60
+        int s = seconds % 60
+        t = string(m) + ":" + substr(string(100 + s), 1, 3)
+        if (h > 0) { t = string(h) + ":" + substr(string(100 + m), 1, 3) + ":" + substr(string(100 + s), 1, 3) }
+        return t
+    }
+
+    // run ffmpeg (args after "ffmpeg") with a progress bar and the time left (EST)
+    void ffmpeg_bar(self, args, label, seconds) {
+        script = self.temp + "/zl-media-bar.awk"
+        f.write(script, "$1==\"out_time_us\"{t=$2/1000000}\n$1==\"speed\"{v=$2; sub(/x/,\"\",v); v=v+0}\n$1==\"progress\"{\n if($2==\"end\"){t=T}\n p=(T>0)?int(t*100/T):0; if(p>100)p=100\n b=\"\"; for(i=0;i<20;i++){b=b ((i<int(p/5))?\"#\":\"-\")}\n e=(v>0&&T>t)?(T-t)/v:0\n l=sprintf(\"[media] %s [%s] %3d%% %s/%s %.1fx EST: %s\", L, b, p, c(t), c(T), v, c(e)); printf \"\\r%s\\033[K\", substr(l,1,W)\n fflush()\n}\nEND{print \"\"}\nfunction c(x, h,m,s){x=int(x);h=int(x/3600);m=int(x/60)%60;s=x%60;if(h>0)return sprintf(\"%d:%02d:%02d\",h,m,s);return sprintf(\"%d:%02d\",m,s)}\n")
+        __media_run("ffmpeg -nostdin -v error -nostats -progress pipe:1 " + args + " | awk -F= -v T=" + string(seconds) + " -v L=" + self.q(label) + " -v W=" + string(self.cols()) + " -f " + self.q(script))
+    }
+
+    float seconds_of(self, path) {
+        m = self.open(path)
+        if (m == None) { return 0.0 }
+        return m.duration
+    }
+
+    // ---------------- zp4 ----------------
+    //  Z P 4 0 | width (2) | height (2) | fps (1) | then chunks:
+    //  'F' key(1) length(4) data  ...  'A' length(4) zp3-bytes  'E'
+
+    void video_to_zp4(self, path, out) {
+        m = self.open(path)
+        if (m == None || !m.has_video) {
+            log("[media] no video in ", path)
+            return
+        }
+        vf = self.scale_filter()
+        // already the asked size and rate (e.g. made by the AI step)? then no scaling
+        bool fits = (m.width == self.width || m.height == self.height) && (self.fps <= 0 || int(m.fps + 0.5) == self.fps)
+        scaled = ""
+        if (vf != "" && !fits) {
+            // scale once, then code the scaled copy
+            scaled = self.temp_file(".mkv")
+            log("[media] scaling first (", vf, ") ...")
+            self.ffmpeg_bar("-y -i " + self.q(path) + " -vf " + self.q(vf) + " -c:v ffv1 -c:a copy " + self.q(scaled), "scaling", m.duration)
+            if (!f.exists(scaled)) {
+                log("[media] scaling failed")
+                return
+            }
+            path = scaled
+            m = self.open(scaled)
+        }
+        int W = m.width
+        int H = m.height
+        int fps = int(m.fps + 0.5)
+        if (fps < 1) { fps = 30 }
+        int total = int(m.duration * float(fps) + 0.5)
+        log("[media] ", path, " -> zp4  (", W, " x ", H, ", ", fps, " fps, about ", total, " frames, native codec on every core)   Ctrl+C stops")
+        int count = __zp4_encode("ffmpeg -nostdin -v quiet -threads 0" + self.hw_in() + " -i " + self.q(path) + " -vf fps=" + string(fps) + " -f rawvideo -pix_fmt rgb24 -", out, W, H, fps, total, "zp4")
+        if (m.has_audio) {
+            log("[media] sound -> zp3 ...")
+            raw = self.sound_raw(path)
+            if (raw != "") {
+                __zp3_encode(raw, out, "chunk")
+                f.delete(raw)
+            }
+        }
+        endmark = ints(1)
+        endmark[0] = 69
+        __media_writefile(out, endmark, 1, true)
+        log("[media] zp4: ", count, " frames ", W, " x ", H, " @ ", fps, " fps")
+        if (scaled != "") { f.delete(scaled) }
+    }
+
+    // decode a zp4 and hand raw frames (+ sound) to ffmpeg: into a file or a player
+    void zp4_to(self, path, target, container) {
+        int h = __zp4_open(path)
+        if (h < 0) {
+            log("[media] not a zp4 file: ", path)
+            return
+        }
+        info = __zp4_info(h)
+        __zp4_close(h)
+        int W = int(info[0])
+        int H = int(info[1])
+        int fps = int(info[2])
+        raw = self.zp_sound(path)
+        audio = ""
+        if (raw != "") { audio = " -f s16le -ar 44100 -ac 2 -i " + self.q(raw) }
+        fmt = ""
+        if (container == "nut") { fmt = " -c:v rawvideo -c:a pcm_s16le -f nut" }
+        elif (container == "raw") { fmt = " -an -f rawvideo" }
+        else { fmt = self.video_encoder("mp4") }
+        label = ""
+        if (container != "nut" && container != "raw") { label = "zp4 -> video" }
+        __zp4_pipe(path, "ffmpeg -v quiet -y -f rawvideo -pix_fmt rgb24 -s " + string(W) + "x" + string(H) + " -r " + string(fps) + " -i -" + audio + fmt + " " + target, label)
+        if (raw != "") { f.delete(raw) }
+    }
+
+    // ---------------- create / record ----------------
+
+    // media.create("yeni.zp3", "zp3")                     -> empty file
+    // media.create("ekran.mp4", "mp4", "screen", 10)      -> record the screen for 10 s
+    // media.create("bolge.mp4", "mp4", "region", 10, [x, y, w, h])
+    // media.create("kamera.mp4", "mp4", "camera", 10)
+    // media.create("ses.zp3", "zp3", "mic", 10)
+    // seconds = 0 records until you press q in the terminal
+    any create(self, target, kind = "", source = "", seconds = 0, region = None) {
+        k = kind
+        if (k == "") { k = self.kind_of(target) }
+        self.ensure_dir(target)
+        if (source == "") {
+            if (k == "zp3") { __media_writefile(target, zp3_encode(ints(0), 0, 2, 44100)) }
+            elif (k == "zp4") {
+                h = ints(10)
+                h[0] = 90
+                h[1] = 80
+                h[2] = 52
+                h[3] = 48
+                h[4] = 128
+                h[5] = 7
+                h[6] = 56
+                h[7] = 4
+                h[8] = 30
+                h[9] = 69
+                __media_writefile(target, h)
+            } else {
+                if (!self.need_ffmpeg()) { return None }
+                __media_run("ffmpeg -v quiet -y -f lavfi -i anullsrc -t 0.1 " + self.q(target))
+            }
+            log("[media] created ", target)
+            return self.open(target)
+        }
+        if (!self.need_ffmpeg()) { return None }
+        recorded = target
+        if (k == "zp3") { recorded = self.temp_file(".wav") }
+        if (k == "zp4") { recorded = self.temp_file(".mkv") }
+        input_part = self.capture_input(source, region)
+        if (input_part == "") { return None }
+        dur = ""
+        if (seconds > 0) {
+            dur = " -t " + string(seconds)
+            log("[media] recording ", source, " for ", seconds, " s -> ", target)
+        } else { log("[media] recording ", source, "... press q to stop") }
+        enc = self.video_encoder(k)
+        if (k == "zp4") { enc = " -c:v ffv1" }
+        // 2>/dev/null hides harmless macOS camera / screen warnings ("not linked into application")
+        __media_run("ffmpeg -v quiet -y " + input_part + dur + enc + " " + self.q(recorded) + " 2>/dev/null")
+        if (!f.exists(recorded)) {
+            log("[media] recording failed. On Mac, allow Terminal in System Settings > Privacy & Security > Screen Recording / Camera / Microphone")
+            return None
+        }
+        if (k == "zp3" || k == "zp4") {
+            self.convert(recorded, k, target)
+            f.delete(recorded)
+        }
+        if (self.use_ai && k != "zp3" && k != "zp4") {
+            better = self.enhance(target)
+            if (better != target) { f.move(better, target + ".ai." + k) }
+        }
+        log("[media] recorded: ", target)
+        return self.open(target)
+    }
+
+    string capture_input(self, source, region) {
+        crop = ""
+        if (source == "region") {
+            if (region == None || len(region) != 4) {
+                log("[media] region needs [x, y, width, height]")
+                return ""
+            }
+            crop = " -vf crop=" + string(region[2]) + ":" + string(region[3]) + ":" + string(region[0]) + ":" + string(region[1])
+        }
+        if (self.mac) {
+            if (source == "mic") { return "-f avfoundation -i ':0'" }
+            if (source == "camera") { return "-f avfoundation -framerate 30 -i '0:0'" }
+            if (source == "screen" || source == "region") {
+                list = __media_capture("ffmpeg -f avfoundation -list_devices true -i '' 2>&1")
+                found = __re_groups(list, "\\[([0-9]+)\\] Capture screen 0")
+                screen = "1"
+                if (len(found) > 0) { screen = found[0] }
+                return "-f avfoundation -capture_cursor 1 -framerate 30 -i '" + screen + ":0'" + crop
+            }
+        } else {
+            if (source == "mic") { return "-f pulse -i default" }
+            if (source == "camera") { return "-f v4l2 -i /dev/video0 -f pulse -i default" }
+            if (source == "screen" || source == "region") { return "-f x11grab -framerate 30 -i :0.0 -f pulse -i default" + crop }
+        }
+        log("[media] unknown source '", source, "'. Choose: screen, region, camera, mic")
+        return ""
+    }
+
+    // ---------------- AI ----------------
+    // sends the file to your API (form field "file"), saves the answer as name_ai.ext
+    // Real-ESRGAN (ncnn, runs on the Mac GPU through Metal); downloaded once into ~/.zl/media/ai
+    // Upscayl's engine (upscayl-bin: Real-ESRGAN, built for Apple Silicon) inside Upscayl.app
+    string upscayl(self) {
+        for (app in ["/Applications/Upscayl.app", __zargv_env("HOME", ".") + "/Applications/Upscayl.app"]) {
+            if (f.isdir(app)) {
+                b = __re_replace(__media_capture("find " + self.q(app) + " -name 'upscayl-bin*' -type f -perm -u+x 2>/dev/null | head -1"), "\\s+$", "")
+                m = __re_replace(__media_capture("find " + self.q(app) + " -name '*.param' 2>/dev/null | head -1"), "\\s+$", "")
+                if (b != "" && m != "") {
+                    self.ai_models = __re_replace(m, "/[^/]*$", "")
+                    return b
+                }
+            }
+        }
+        return ""
+    }
+
+    string ai_tool(self) {
+        if (self.mac) {
+            b = self.upscayl()
+            if (b == "" && __media_capture("command -v brew") != "") {
+                log("[media] AI: installing Upscayl's AI engine for Apple Silicon (once): brew install --cask upscayl ...")
+                __media_run("brew install --cask upscayl")
+                b = self.upscayl()
+            }
+            if (b != "") { return b }
+            log("[media] AI: Upscayl could not be installed, trying the older Real-ESRGAN build")
+        }
+        dir = __zargv_env("HOME", ".") + "/.zl/media/ai"
+        bin = dir + "/realesrgan-ncnn-vulkan"
+        self.ai_models = dir + "/models"
+        if (f.exists(bin)) { return bin }
+        if (!self.mac) {
+            if (__media_capture("command -v realesrgan-ncnn-vulkan") != "") { return "realesrgan-ncnn-vulkan" }
+            log("[media] AI: install realesrgan-ncnn-vulkan (https://github.com/xinntao/Real-ESRGAN/releases)")
+            return ""
+        }
+        log("[media] AI: downloading the Real-ESRGAN model (once, about 45 MB) ...")
+        f.mkdir(dir)
+        zip = dir + "/realesrgan.zip"
+        if (__media_run("curl -fL --progress-bar -o " + self.q(zip) + " https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-macos.zip") != 0) {
+            log("[media] AI: download failed (internet?)")
+            return ""
+        }
+        __media_run("cd " + self.q(dir) + " && unzip -oq realesrgan.zip && rm -f realesrgan.zip")
+        found = __re_replace(__media_capture("find " + self.q(dir) + " -name realesrgan-ncnn-vulkan -type f | head -1"), "\\s+$", "")
+        if (found == "") {
+            log("[media] AI: the download did not contain the program")
+            return ""
+        }
+        if (found != bin) {
+            src = __re_replace(found, "/[^/]*$", "")
+            __media_run("cp -R " + self.q(src) + "/. " + self.q(dir) + "/")
+        }
+        __media_run("chmod +x " + self.q(bin) + "; xattr -dr com.apple.quarantine " + self.q(dir) + " 2>/dev/null")
+        log("[media] AI: ready")
+        return bin
+    }
+
+    // run Real-ESRGAN from its own folder with its models; when it crashes, try again with
+    // small tiles on one thread, then show why it failed
+    bool ai_run(self, bin, input, output, model, scale, done = 0, total = 0, start = 0, kind = "png") {
+        dir = __re_replace(bin, "/[^/]*$", "")
+        logf = self.temp + "/zl-ai.log"
+        watch = self.temp + "/zl-ai-watch.sh"
+        f.write(watch, "out=$1; done0=$2; total=$3; start=$4; label=$5; log=$6; shift 6\n\"$@\" >\"$log\" 2>&1 &\np=$!\ntrap 'kill $p 2>/dev/null; exit 130' INT TERM\ncols=$(tput cols 2>/dev/null || echo 80)\nwhile kill -0 $p 2>/dev/null; do\n  n=$(ls \"$out\" 2>/dev/null | wc -l | tr -d ' ')\n  d=$((done0 + n)); now=$(date +%s); el=$((now - start)); [ $el -lt 1 ] && el=1\n  pct=0; [ $total -gt 0 ] && pct=$((d * 100 / total)); [ $pct -gt 100 ] && pct=100\n  est=\"-\"; if [ $d -gt 0 ] && [ $total -gt $d ]; then r=$(( (total - d) * el / d )); est=$(printf \"%d:%02d:%02d\" $((r/3600)) $((r/60%60)) $((r%60))); fi\n  fill=$((pct / 5)); bar=\"\"; i=0; while [ $i -lt 20 ]; do if [ $i -lt $fill ]; then bar=\"$bar#\"; else bar=\"$bar-\"; fi; i=$((i+1)); done\n  line=$(printf \"[media] %s [%s] %3d%% %d/%d frames EST: %s\" \"$label\" \"$bar\" $pct $d $total \"$est\")\n  printf \"\\r%s\\033[K\" \"$(printf '%s' \"$line\" | cut -c1-$((cols-1)))\"\n  sleep 1\ndone\nwait $p\n")
+        if (start == 0) { start = int(__re_replace(__media_capture("date +%s"), "[^0-9]", "")) }
+        base = "cd " + self.q(dir) + " && exec " + self.q(bin) + " -i " + self.q(input) + " -o " + self.q(output) + " -m " + self.q(self.ai_models) + " -n " + self.q(model) + " -s " + string(scale) + " -f " + kind + " -j " + self.ai_threads()
+        pre = "sh " + self.q(watch) + " " + self.q(output) + " " + string(done) + " " + string(total) + " " + string(start) + " "
+        if (__media_run(pre + "'AI gpu' " + self.q(logf) + " sh -c " + self.q(base)) == 0 && self.ai_made(output)) { return true }
+        __print("\n")
+        log("[media] AI: the GPU run failed (", __re_replace(__media_capture("tail -1 " + self.q(logf)), "\\s+$", ""), "), trying smaller pieces ...")
+        if (__media_run(pre + "'AI gpu' " + self.q(logf) + " sh -c " + self.q(base + " -t 128 -j 1:1:1")) == 0 && self.ai_made(output)) { return true }
+        __print("\n")
+        log("[media] AI error (", __re_replace(__media_capture("file -b " + self.q(bin)), "\\s+$", ""), "):")
+        log(__media_capture("tail -5 " + self.q(logf)))
+        return false
+    }
+
+    // load : GPU : save threads (reading / writing pictures runs beside the GPU)
+    string ai_threads(self) {
+        c = __re_replace(__media_capture("sysctl -n hw.ncpu 2>/dev/null || nproc"), "[^0-9]", "")
+        int n = 4
+        if (c != "") { n = int(c) }
+        int io = n / 2
+        if (io < 1) { io = 1 }
+        return string(io) + ":2:" + string(io)
+    }
+
+    // the model to use: the asked one if it is there, else a good one that is there
+    string ai_pick(self) {
+        have = __media_capture("ls " + self.q(self.ai_models) + " 2>/dev/null")
+        if (__re_find(have, "(^|\\n)" + self.ai_model + "(-x[0-9])?\\.param") != "") { return self.ai_model }
+        for (m in ["upscayl-lite-4x", "upscayl-standard-4x", "realesrgan-x4plus", "realesr-animevideov3", "high-fidelity-4x", "remacri-4x"]) {
+            if (__re_find(have, "(^|\\n)" + m + "(-x[0-9])?\\.param") != "") { return m }
+        }
+        first = __re_replace(__re_replace(__re_find(have, "[^\\n]+\\.param"), "\\.param$", ""), "-x[0-9]$", "")
+        return first
+    }
+
+    // how many times a model makes the picture bigger
+    int ai_scale(self, model, want) {
+        if (__re_find(model, "animevideov3") != "") {
+            if (want <= 2) { return 2 }
+            if (want <= 3) { return 3 }
+        }
+        return 4
+    }
+
+    bool ai_made(self, output) {
+        if (f.isdir(output)) { return len(f.list(output)) > 0 }
+        return f.exists(output)
+    }
+
+    // make a video bigger and sharper with the local model, 10 seconds at a time
+    // (so the disk never fills up); the sound is kept as it is
+    string ai_video(self, path) {
+        m = self.open(path)
+        if (m == None || !m.has_video || m.height <= 0) { return path }
+        bin = self.ai_tool()
+        if (bin == "") { return path }
+        int want = self.height
+        if (want <= 0) { want = m.height * 2 }
+        model = self.ai_pick()
+        if (model == "") {
+            log("[media] AI: no model found in ", self.ai_models)
+            return path
+        }
+        int times = (want + m.height - 1) / m.height
+        int sc = self.ai_scale(model, times)
+        vf = "scale=" + string(m.width * 2) + ":-2:flags=lanczos"
+        if (self.height > 0) { vf = "scale=w=" + string(self.width) + ":h=" + string(self.height) + ":force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos" }
+        work = self.temp + "/zl-ai-" + string(int(rand() * 1000000000))
+        f.mkdir(work)
+        __media_run("ffmpeg -nostdin -v error -y -i " + self.q(path) + " -map 0:v:0 -c copy -f segment -segment_time 10 -reset_timestamps 1 " + self.q(work + "/seg%05d.mkv"))
+        segs = __re_split(__re_replace(__media_capture("ls " + self.q(work) + "/seg*.mkv 2>/dev/null"), "\\s+$", ""), "\n")
+        if (len(segs) == 0 || segs[0] == "") {
+            log("[media] AI: could not read the video")
+            f.delete(work, true)
+            return path
+        }
+        float fps = m.fps
+        if (fps <= 0.0) { fps = 30.0 }
+        rate = " -fps_mode passthrough"
+        if (self.fps > 0 && float(self.fps) < fps) {
+            fps = float(self.fps)
+            rate = " -vf fps=" + string(self.fps)
+        }
+        log("[media] AI: ", model, "  ", m.width, "x", m.height, " -> x", sc, ", ", len(segs), " parts of 10 s   Ctrl+C stops")
+        list = ""
+        int total = int(m.duration * fps + 0.5)
+        int start = int(__re_replace(__media_capture("date +%s"), "[^0-9]", ""))
+        int done = 0
+        int i = 0
+        for (seg in segs) {
+            fin = work + "/in"
+            fout = work + "/out"
+            f.mkdir(fin)
+            f.mkdir(fout)
+            __media_run("ffmpeg -nostdin -v error -y -i " + self.q(seg) + rate + " " + self.q(fin + "/%06d.bmp"))
+            if (!self.ai_run(bin, fin, fout, model, sc, done, total, start, "jpg")) {
+                log("[media] AI: the model does not run on this Mac, using the original")
+                f.delete(work, true)
+                return path
+            }
+            done = done + len(f.list(fout))
+            part = work + "/up" + substr(string(100000 + i), 1, 6) + ".mp4"
+            __media_run("ffmpeg -nostdin -v error -y -framerate " + string(fps) + " -i " + self.q(fout + "/%06d.jpg") + " -vf " + self.q(vf) + " -pix_fmt yuv420p" + self.video_encoder("mp4") + " " + self.q(part))
+            f.delete(fin, true)
+            f.delete(fout, true)
+            f.delete(seg)
+            if (!f.exists(part)) {
+                __print("\n")
+                log("[media] AI: the model failed on part ", i + 1, ", using the original")
+                f.delete(work, true)
+                return path
+            }
+            list = list + "file '" + part + "'\n"
+            i += 1
+        }
+        __print("\n")
+        f.write(work + "/list.txt", list)
+        out = __re_replace(path, "(\\.[A-Za-z0-9]+)$", "_ai.mp4")
+        __media_run("ffmpeg -nostdin -v error -y -f concat -safe 0 -i " + self.q(work + "/list.txt") + " -i " + self.q(path) + " -map 0:v -map 1:a? -c:v copy -c:a aac -b:a 256k -shortest " + self.q(out))
+        f.delete(work, true)
+        if (!f.exists(out)) { return path }
+        log("[media] AI: improved -> ", out)
+        return out
+    }
+
+    // a single picture
+    string ai_image(self, path) {
+        bin = self.ai_tool()
+        if (bin == "") { return path }
+        out = __re_replace(path, "(\\.[A-Za-z0-9]+)$", "_ai.png")
+        keep = self.ai_model
+        if (self.ai_model == "realesr-animevideov3") { self.ai_model = "realesrgan-x4plus" }
+        model = self.ai_pick()
+        self.ai_model = keep
+        self.ai_run(bin, path, out, model, self.ai_scale(model, 4))
+        if (!f.exists(out)) { return path }
+        log("[media] AI: improved -> ", out)
+        return out
+    }
+
+    string enhance(self, path) {
+        if (self.api == "") {
+            if (__re_find(__lower(path), "\\.(png|jpe?g|webp|bmp)$") != "") { return self.ai_image(path) }
+            return self.ai_video(path)
+        }
+        out = __re_replace(path, "(\\.[A-Za-z0-9]+)$", "_ai$1")
+        auth = ""
+        if (self.api_key != "") { auth = " -H " + self.q("Authorization: Bearer " + self.api_key) }
+        log("[media] AI: sending ", path, " ...")
+        code = __media_run("curl -sf --max-time 1800 -X POST" + auth + " -F " + self.q("file=@" + path) + " " + self.q(self.api) + " -o " + self.q(out))
+        if (code != 0 || !f.exists(out) || f.size(out) == 0) {
+            log("[media] AI: the API did not answer, using the original")
+            return path
+        }
+        log("[media] AI: improved -> ", out)
+        return out
+    }
+}

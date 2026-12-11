@@ -1,0 +1,10 @@
+log("w a s d ile yürü, q ile çık, esc da çıkar")
+x = 0
+listen {
+    keypressed("d") { x += 1 }
+    keypressed("a") { x -= 1 }
+    keypressed("space") { log("zıpla!") }
+    keypressed("q") { break }
+    keypressed() { log("tuş: ", lastkey(), "  x = ", x) }
+}
+log("bitti, x = ", x)

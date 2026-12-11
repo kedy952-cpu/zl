@@ -1,0 +1,8 @@
+#import { screen }
+
+void kernel_main() {
+    welcome()
+    while (true) {
+        asm("hlt")
+    }
+}

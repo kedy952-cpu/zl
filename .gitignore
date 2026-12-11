@@ -1,0 +1,19 @@
+# ZL deposu
+_to_delete/
+zl-vscode/
+.DS_Store
+*.o
+*.o.tmp*
+*.zl.s
+_tani.txt
+tani.command
+examples/indir/
+examples/notlar/
+examples/proje/
+examples/videolar/
+*.zp3
+*.zp4
+*.mp4
+*.mov
+*.mkv
+/zl

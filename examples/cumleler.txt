@@ -1,0 +1,400 @@
+Akşam köpek evde uyudu.
+Gece ayı köyde güldü.
+Akşam köpek köyde oynadı.
+Gece tavşan bahçede dinlendi.
+Öğlen çocuk ormanda yemek yedi.
+Sabah kedi bahçede oynadı.
+Gece çocuk nehirde oynadı.
+Akşam ayı köyde koştu.
+Öğlen çocuk okulda dinlendi.
+Öğlen kedi nehirde uyudu.
+Akşam balıkçı ormanda yemek yedi.
+Gece çocuk evde kitap okudu.
+Gece tavşan bahçede dinlendi.
+Akşam tavşan nehirde şarkı söyledi.
+Öğlen öğretmen ormanda dinlendi.
+Sabah kuş nehirde yemek yedi.
+Gece kedi köyde oynadı.
+Öğlen tavşan denizde şarkı söyledi.
+Akşam kedi okulda koştu.
+Gece öğretmen dağda dinlendi.
+Öğlen kedi nehirde şarkı söyledi.
+Akşam tavşan bahçede dinlendi.
+Öğlen çocuk nehirde dinlendi.
+Öğlen tavşan dağda oynadı.
+Öğlen ayı bahçede koştu.
+Akşam kuş ormanda kitap okudu.
+Sabah köpek ormanda oynadı.
+Gece kedi evde koştu.
+Öğlen köpek denizde yemek yedi.
+Öğlen köpek denizde şarkı söyledi.
+Öğlen kuş evde kitap okudu.
+Gece öğretmen köyde dinlendi.
+Sabah kedi evde güldü.
+Öğlen tavşan okulda kitap okudu.
+Sabah balıkçı okulda güldü.
+Sabah çocuk bahçede güldü.
+Akşam kedi denizde dinlendi.
+Gece çocuk köyde koştu.
+Sabah tavşan dağda güldü.
+Sabah balıkçı denizde koştu.
+Sabah balıkçı ormanda uyudu.
+Öğlen balıkçı denizde güldü.
+Öğlen kuş bahçede oynadı.
+Akşam ayı denizde oynadı.
+Gece çocuk dağda uyudu.
+Akşam tavşan okulda dinlendi.
+Sabah tavşan evde dinlendi.
+Sabah öğretmen nehirde kitap okudu.
+Sabah kuş okulda yemek yedi.
+Akşam öğretmen nehirde koştu.
+Öğlen köpek nehirde yemek yedi.
+Gece çocuk ormanda oynadı.
+Sabah kuş denizde şarkı söyledi.
+Akşam balıkçı dağda kitap okudu.
+Öğlen öğretmen dağda uyudu.
+Öğlen çocuk köyde şarkı söyledi.
+Sabah öğretmen bahçede güldü.
+Sabah tavşan denizde şarkı söyledi.
+Öğlen köpek nehirde uyudu.
+Akşam köpek evde yemek yedi.
+Öğlen köpek köyde kitap okudu.
+Sabah kedi evde oynadı.
+Sabah köpek nehirde uyudu.
+Sabah çocuk okulda güldü.
+Akşam köpek köyde şarkı söyledi.
+Akşam kuş ormanda güldü.
+Gece balıkçı evde dinlendi.
+Öğlen köpek okulda yemek yedi.
+Sabah kedi bahçede kitap okudu.
+Öğlen ayı nehirde yemek yedi.
+Gece köpek ormanda yemek yedi.
+Gece köpek evde koştu.
+Gece öğretmen evde şarkı söyledi.
+Akşam balıkçı okulda koştu.
+Öğlen köpek evde uyudu.
+Gece köpek dağda koştu.
+Gece balıkçı bahçede yemek yedi.
+Akşam öğretmen evde koştu.
+Öğlen köpek ormanda koştu.
+Akşam kedi okulda güldü.
+Sabah balıkçı ormanda uyudu.
+Sabah kedi evde yemek yedi.
+Gece ayı denizde uyudu.
+Öğlen köpek denizde şarkı söyledi.
+Akşam kuş dağda kitap okudu.
+Sabah balıkçı denizde koştu.
+Akşam kedi dağda koştu.
+Akşam balıkçı nehirde şarkı söyledi.
+Sabah çocuk evde uyudu.
+Gece tavşan evde dinlendi.
+Gece kedi nehirde yemek yedi.
+Akşam balıkçı köyde oynadı.
+Gece kedi bahçede yemek yedi.
+Akşam kuş denizde kitap okudu.
+Öğlen tavşan nehirde şarkı söyledi.
+Sabah çocuk köyde oynadı.
+Akşam öğretmen köyde koştu.
+Akşam öğretmen köyde dinlendi.
+Akşam tavşan dağda kitap okudu.
+Akşam kedi ormanda yemek yedi.
+Akşam çocuk evde kitap okudu.
+Öğlen öğretmen denizde dinlendi.
+Sabah köpek nehirde şarkı söyledi.
+Akşam balıkçı nehirde koştu.
+Sabah ayı nehirde yemek yedi.
+Gece kuş bahçede uyudu.
+Öğlen köpek evde uyudu.
+Akşam köpek köyde koştu.
+Gece tavşan nehirde şarkı söyledi.
+Öğlen ayı denizde dinlendi.
+Akşam köpek nehirde güldü.
+Sabah balıkçı evde koştu.
+Gece kedi okulda dinlendi.
+Sabah kedi okulda kitap okudu.
+Akşam kuş evde şarkı söyledi.
+Akşam balıkçı evde kitap okudu.
+Gece kuş dağda dinlendi.
+Gece köpek okulda güldü.
+Akşam balıkçı ormanda oynadı.
+Sabah kedi evde şarkı söyledi.
+Sabah öğretmen evde güldü.
+Öğlen öğretmen bahçede uyudu.
+Gece ayı dağda kitap okudu.
+Gece öğretmen köyde uyudu.
+Gece tavşan okulda oynadı.
+Öğlen çocuk köyde güldü.
+Öğlen kuş köyde koştu.
+Öğlen kedi nehirde güldü.
+Gece öğretmen ormanda dinlendi.
+Akşam balıkçı bahçede güldü.
+Akşam tavşan evde şarkı söyledi.
+Sabah kedi dağda kitap okudu.
+Gece balıkçı denizde dinlendi.
+Öğlen ayı denizde dinlendi.
+Sabah balıkçı ormanda güldü.
+Sabah öğretmen ormanda dinlendi.
+Sabah kuş denizde uyudu.
+Gece balıkçı evde koştu.
+Akşam çocuk dağda kitap okudu.
+Sabah köpek dağda dinlendi.
+Sabah kuş evde kitap okudu.
+Öğlen çocuk nehirde güldü.
+Akşam ayı evde yemek yedi.
+Akşam balıkçı okulda oynadı.
+Gece öğretmen nehirde koştu.
+Öğlen çocuk ormanda şarkı söyledi.
+Gece kuş evde dinlendi.
+Akşam kuş denizde dinlendi.
+Öğlen balıkçı nehirde koştu.
+Sabah çocuk evde uyudu.
+Sabah çocuk nehirde yemek yedi.
+Gece köpek denizde oynadı.
+Sabah kedi okulda oynadı.
+Gece ayı dağda kitap okudu.
+Sabah kuş ormanda koştu.
+Gece çocuk köyde dinlendi.
+Gece kuş okulda koştu.
+Öğlen ayı nehirde koştu.
+Gece balıkçı dağda dinlendi.
+Sabah çocuk ormanda oynadı.
+Sabah kedi köyde yemek yedi.
+Gece balıkçı okulda güldü.
+Akşam kuş bahçede oynadı.
+Gece kuş bahçede güldü.
+Öğlen kuş ormanda dinlendi.
+Öğlen kedi bahçede oynadı.
+Akşam kedi evde uyudu.
+Gece köpek okulda oynadı.
+Gece kuş evde koştu.
+Gece tavşan dağda kitap okudu.
+Öğlen çocuk okulda oynadı.
+Akşam öğretmen nehirde oynadı.
+Öğlen tavşan okulda güldü.
+Sabah balıkçı ormanda kitap okudu.
+Akşam köpek denizde oynadı.
+Akşam tavşan bahçede oynadı.
+Sabah ayı dağda uyudu.
+Öğlen kedi denizde oynadı.
+Gece kuş nehirde dinlendi.
+Sabah balıkçı ormanda kitap okudu.
+Öğlen köpek evde oynadı.
+Gece kedi evde yemek yedi.
+Akşam balıkçı nehirde uyudu.
+Öğlen köpek nehirde koştu.
+Akşam öğretmen dağda güldü.
+Gece köpek denizde dinlendi.
+Sabah balıkçı denizde koştu.
+Öğlen tavşan dağda uyudu.
+Gece öğretmen denizde uyudu.
+Sabah balıkçı dağda güldü.
+Öğlen öğretmen dağda kitap okudu.
+Öğlen kedi ormanda şarkı söyledi.
+Öğlen öğretmen dağda uyudu.
+Gece balıkçı köyde dinlendi.
+Öğlen tavşan ormanda oynadı.
+Akşam kedi köyde kitap okudu.
+Akşam öğretmen dağda yemek yedi.
+Gece balıkçı köyde yemek yedi.
+Akşam kedi denizde kitap okudu.
+Akşam kuş ormanda şarkı söyledi.
+Gece kedi ormanda kitap okudu.
+Sabah çocuk evde uyudu.
+Sabah köpek okulda şarkı söyledi.
+Gece kedi dağda dinlendi.
+Öğlen çocuk okulda dinlendi.
+Akşam tavşan köyde yemek yedi.
+Akşam ayı ormanda kitap okudu.
+Gece çocuk bahçede güldü.
+Gece köpek nehirde güldü.
+Sabah öğretmen köyde oynadı.
+Akşam balıkçı bahçede uyudu.
+Öğlen öğretmen evde güldü.
+Gece balıkçı köyde kitap okudu.
+Akşam ayı denizde şarkı söyledi.
+Öğlen kedi nehirde oynadı.
+Öğlen tavşan nehirde kitap okudu.
+Sabah köpek ormanda oynadı.
+Gece balıkçı köyde kitap okudu.
+Öğlen ayı dağda güldü.
+Gece köpek köyde yemek yedi.
+Akşam tavşan denizde oynadı.
+Akşam balıkçı dağda şarkı söyledi.
+Öğlen tavşan evde kitap okudu.
+Gece balıkçı nehirde yemek yedi.
+Gece çocuk köyde güldü.
+Gece köpek ormanda şarkı söyledi.
+Akşam kuş okulda oynadı.
+Sabah balıkçı denizde dinlendi.
+Sabah tavşan denizde oynadı.
+Sabah tavşan bahçede koştu.
+Gece öğretmen bahçede uyudu.
+Gece köpek evde kitap okudu.
+Akşam ayı bahçede koştu.
+Sabah tavşan ormanda dinlendi.
+Öğlen ayı nehirde uyudu.
+Gece köpek denizde güldü.
+Akşam kuş evde güldü.
+Öğlen ayı okulda yemek yedi.
+Gece köpek bahçede yemek yedi.
+Öğlen kedi köyde kitap okudu.
+Sabah çocuk evde kitap okudu.
+Akşam tavşan denizde şarkı söyledi.
+Öğlen çocuk nehirde oynadı.
+Akşam tavşan evde kitap okudu.
+Gece balıkçı evde dinlendi.
+Akşam ayı dağda dinlendi.
+Akşam öğretmen denizde şarkı söyledi.
+Gece kuş bahçede yemek yedi.
+Akşam çocuk dağda dinlendi.
+Gece öğretmen ormanda şarkı söyledi.
+Akşam balıkçı okulda uyudu.
+Sabah kuş ormanda koştu.
+Akşam balıkçı nehirde yemek yedi.
+Sabah kedi evde koştu.
+Sabah çocuk evde yemek yedi.
+Öğlen tavşan bahçede uyudu.
+Öğlen öğretmen denizde uyudu.
+Öğlen kuş bahçede yemek yedi.
+Sabah köpek ormanda kitap okudu.
+Öğlen çocuk evde oynadı.
+Öğlen kedi ormanda şarkı söyledi.
+Gece öğretmen okulda uyudu.
+Öğlen balıkçı bahçede yemek yedi.
+Sabah öğretmen denizde kitap okudu.
+Gece köpek köyde güldü.
+Gece balıkçı okulda kitap okudu.
+Akşam kedi ormanda şarkı söyledi.
+Akşam çocuk nehirde kitap okudu.
+Sabah balıkçı evde kitap okudu.
+Gece kuş nehirde uyudu.
+Öğlen köpek dağda oynadı.
+Öğlen ayı denizde şarkı söyledi.
+Sabah kuş okulda dinlendi.
+Öğlen öğretmen evde şarkı söyledi.
+Akşam tavşan köyde güldü.
+Sabah kuş evde kitap okudu.
+Sabah kedi denizde güldü.
+Sabah ayı bahçede güldü.
+Gece balıkçı dağda güldü.
+Gece ayı bahçede uyudu.
+Gece kedi bahçede oynadı.
+Sabah kuş dağda kitap okudu.
+Öğlen ayı okulda koştu.
+Sabah öğretmen denizde uyudu.
+Sabah öğretmen nehirde yemek yedi.
+Öğlen kedi nehirde güldü.
+Gece öğretmen evde yemek yedi.
+Gece çocuk denizde oynadı.
+Öğlen köpek denizde dinlendi.
+Öğlen köpek bahçede dinlendi.
+Akşam tavşan denizde güldü.
+Akşam köpek okulda yemek yedi.
+Öğlen çocuk köyde dinlendi.
+Öğlen ayı okulda güldü.
+Gece tavşan ormanda dinlendi.
+Öğlen kuş denizde oynadı.
+Gece tavşan ormanda oynadı.
+Sabah kuş köyde güldü.
+Öğlen kuş denizde uyudu.
+Öğlen kedi köyde güldü.
+Akşam tavşan bahçede koştu.
+Gece kuş denizde yemek yedi.
+Akşam köpek denizde şarkı söyledi.
+Gece kedi okulda güldü.
+Akşam kedi okulda uyudu.
+Akşam tavşan köyde uyudu.
+Sabah tavşan ormanda uyudu.
+Gece kedi okulda oynadı.
+Sabah balıkçı köyde kitap okudu.
+Gece kuş denizde yemek yedi.
+Gece tavşan denizde güldü.
+Gece çocuk köyde kitap okudu.
+Öğlen kuş evde kitap okudu.
+Akşam köpek dağda yemek yedi.
+Akşam balıkçı evde kitap okudu.
+Öğlen tavşan evde dinlendi.
+Sabah kuş denizde kitap okudu.
+Akşam çocuk ormanda koştu.
+Gece çocuk denizde dinlendi.
+Gece çocuk ormanda uyudu.
+Akşam kedi bahçede güldü.
+Gece tavşan denizde şarkı söyledi.
+Sabah çocuk nehirde şarkı söyledi.
+Öğlen çocuk nehirde yemek yedi.
+Akşam çocuk evde şarkı söyledi.
+Öğlen ayı evde uyudu.
+Öğlen çocuk köyde oynadı.
+Öğlen köpek dağda dinlendi.
+Öğlen kedi bahçede yemek yedi.
+Akşam kuş ormanda uyudu.
+Gece çocuk okulda güldü.
+Sabah çocuk nehirde şarkı söyledi.
+Öğlen kedi ormanda koştu.
+Gece ayı okulda kitap okudu.
+Sabah kuş okulda güldü.
+Öğlen tavşan nehirde kitap okudu.
+Gece köpek denizde şarkı söyledi.
+Sabah ayı bahçede dinlendi.
+Akşam tavşan dağda koştu.
+Sabah köpek bahçede güldü.
+Gece çocuk denizde koştu.
+Gece öğretmen okulda koştu.
+Öğlen köpek dağda oynadı.
+Gece kedi denizde şarkı söyledi.
+Öğlen ayı bahçede uyudu.
+Gece köpek nehirde kitap okudu.
+Gece balıkçı dağda dinlendi.
+Sabah ayı bahçede güldü.
+Öğlen öğretmen denizde kitap okudu.
+Sabah öğretmen nehirde güldü.
+Sabah köpek bahçede oynadı.
+Sabah öğretmen dağda yemek yedi.
+Sabah öğretmen ormanda dinlendi.
+Sabah ayı dağda oynadı.
+Akşam öğretmen dağda koştu.
+Akşam kuş ormanda güldü.
+Öğlen tavşan dağda yemek yedi.
+Öğlen öğretmen bahçede uyudu.
+Akşam balıkçı nehirde kitap okudu.
+Sabah köpek denizde kitap okudu.
+Gece köpek denizde kitap okudu.
+Öğlen çocuk okulda uyudu.
+Öğlen ayı bahçede kitap okudu.
+Akşam köpek dağda yemek yedi.
+Öğlen kuş bahçede dinlendi.
+Öğlen kedi bahçede yemek yedi.
+Gece kuş bahçede güldü.
+Akşam çocuk okulda uyudu.
+Akşam köpek evde dinlendi.
+Akşam kedi dağda dinlendi.
+Öğlen öğretmen okulda oynadı.
+Sabah ayı bahçede şarkı söyledi.
+Öğlen kedi bahçede koştu.
+Sabah kuş bahçede koştu.
+Akşam ayı evde koştu.
+Gece öğretmen dağda güldü.
+Sabah çocuk denizde koştu.
+Öğlen tavşan köyde yemek yedi.
+Sabah ayı bahçede uyudu.
+Gece öğretmen dağda uyudu.
+Gece çocuk köyde dinlendi.
+Gece ayı denizde kitap okudu.
+Öğlen tavşan evde kitap okudu.
+Öğlen kedi bahçede dinlendi.
+Gece öğretmen okulda dinlendi.
+Akşam ayı dağda şarkı söyledi.
+Gece tavşan bahçede uyudu.
+Öğlen kedi evde oynadı.
+Öğlen tavşan bahçede yemek yedi.
+Öğlen balıkçı bahçede koştu.
+Sabah öğretmen ormanda uyudu.
+Akşam balıkçı nehirde yemek yedi.
+Akşam kedi denizde yemek yedi.
+Öğlen balıkçı nehirde güldü.
+Gece köpek okulda güldü.
+Akşam kedi okulda koştu.
+Akşam tavşan nehirde koştu.
+Akşam balıkçı dağda oynadı.
+Öğlen ayı köyde şarkı söyledi.
+Akşam kedi dağda güldü.

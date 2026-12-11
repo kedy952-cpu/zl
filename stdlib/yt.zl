@@ -1,0 +1,103 @@
+#import { url }
+// =====================================================================
+//  yt — YouTube: download videos and music, search, read video info
+//
+//    yt.download("https://www.youtube.com/watch?v=...")       // video
+//    yt.download("lofi hip hop", "videolar/")                  // search, download the first hit
+//    yt.audio("https://youtu.be/...", "muzik/")                // only the sound (mp3)
+//    yt.playlist("https://www.youtube.com/playlist?list=...")  // whole playlist
+//    yt.quality = 720                                          // best / 2160 / 1080 / 720 / 480 ...
+//    r = yt.search("zl programming", 5)    yt.show(r)          r[0].download()
+//    bilgi = yt.info(link)                 // title, channel, duration, views ...
+//
+//  Built on the url library (yt-dlp, installed on first use). Download only
+//  videos you are allowed to (your own, or ones whose license allows it).
+// =====================================================================
+
+module yt {
+    __construct__(self) {
+        self.quality = "best"
+        self.subtitles = ""
+        self.folder = ""
+    }
+
+    // a link, a video id, or words to search for -> a link
+    string link(self, what) {
+        if (__re_find(what, "^https?://") != "") { return what }
+        if (__re_find(what, "^[A-Za-z0-9_-]{11}$") != "" && __re_find(what, "[0-9_-]") != "") { return "https://www.youtube.com/watch?v=" + what }
+        r = url.search("youtube", what, 1)
+        if (len(r) == 0) {
+            log("[yt] nothing found: ", what)
+            return ""
+        }
+        log("[yt] found: ", r[0].title)
+        return r[0].link
+    }
+
+    string options(self) {
+        o = ""
+        h = string(self.quality)
+        if (h != "best" && h != "") {
+            o = " -f " + url.q("bv*[height<=" + h + "]+ba/b[height<=" + h + "]")
+        }
+        if (self.subtitles != "") {
+            o = o + " --write-subs --write-auto-subs --sub-langs " + url.q(self.subtitles)
+        }
+        return o
+    }
+
+    string where(self, target) {
+        if (target == "") { return self.folder }
+        return target
+    }
+
+    // download a video; returns the saved file ("" if it failed)
+    string download(self, what, target = "") {
+        l = self.link(what)
+        if (l == "") { return "" }
+        return url.media(l, self.where(target), self.options())
+    }
+
+    // download only the sound: kind = mp3 / m4a / wav / flac / opus
+    string audio(self, what, target = "", kind = "mp3") {
+        l = self.link(what)
+        if (l == "") { return "" }
+        return url.media(l, self.where(target), " -x --audio-format " + kind)
+    }
+
+    // download a whole playlist (or channel page); returns the list of files
+    any playlist(self, link, target = "playlist/", only_audio = false) {
+        more = self.options()
+        if (only_audio) { more = " -x --audio-format mp3" }
+        got = url.media(link, target, more, true)
+        if (got == "") { return [] }
+        return __re_split(got, "\n")
+    }
+
+    // search YouTube; results have .title .link .id .about and .download(folder)
+    any search(self, query, count = 5) { return url.search("youtube", query, count) }
+    void show(self, results) { url.show(results) }
+
+    // video info as an object: .title .channel .duration .view_count .upload_date .description ...
+    any info(self, what) {
+        l = self.link(what)
+        y = url.ytdlp()
+        if (l == "" || y == "") { return None }
+        j = __json_parse(__media_capture(y + " -J --no-playlist --no-warnings " + url.q(l) + " 2>/dev/null"))
+        if (typeof(j) != "object" && typeof(j) != "dict") {
+            log("[yt] could not read ", l)
+            return None
+        }
+        d = int(__get(j, "duration", 0))
+        log("[yt] ", __get(j, "title", ""), "  |  ", __get(j, "channel", ""), "  |  ", d / 60, ":", substr(string(100 + d % 60), 1, 3), "  |  views: ", __get(j, "view_count", "?"))
+        return j
+    }
+
+    // YouTube changes often; when downloads start failing, update yt-dlp
+    void update(self) {
+        y = url.ytdlp()
+        if (y == "yt-dlp" && __media_capture("command -v brew") != "") { __media_run("brew upgrade yt-dlp") }
+        else { __media_run("python3 -m pip install -q --user -U yt-dlp || python3 -m pip install -q --user -U --break-system-packages yt-dlp") }
+        log("[yt] yt-dlp: ", __re_replace(__media_capture(y + " --version"), "\\s+$", ""))
+    }
+}

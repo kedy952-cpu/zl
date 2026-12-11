@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(ZL LANGUAGES CXX)
+add_executable(zl zl.cpp)
+target_compile_features(zl PRIVATE cxx_std_17)
+install(TARGETS zl RUNTIME DESTINATION bin)

@@ -1,0 +1,8 @@
+module car {
+    __construct__(self, renk=None) {
+        self.renk = renk
+    }
+    void abc (self) {
+        log(self.renk)
+    }
+}

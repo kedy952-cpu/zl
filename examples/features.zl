@@ -1,0 +1,11 @@
+_struct Player {
+    string name = "Alex"
+    int score = 10
+}
+Player player
+log(player.name)
+log(player.score)
+log(isanum("123"))
+log(isaletter("Hello"))
+output = system.exec("echo Hello", capture_output=true, output_encoding=UTF-8)
+log(output)

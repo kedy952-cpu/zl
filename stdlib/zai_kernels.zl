@@ -1,0 +1,377 @@
+// =====================================================================
+//  zai kernels — the math of neural networks, fully typed so the ZL
+//  compiler turns every function into machine code.
+//  All tensors live in flat floats arrays; "o..." arguments are offsets.
+// =====================================================================
+
+void zk_zero(floats a, int o, int n) {
+    for (i = 0; i < n; i++) { a[o + i] = 0.0 }
+}
+
+// out[n, o] = b[o] + sum_i inp[n, i] * w[o, i]
+void zk_matmul(floats out, int oo, floats inp, int oi, floats p, int ow, int ob, bool hasb, int N, int C, int OC) {
+    for (n = 0; n < N; n++) {
+        ib = oi + n * C
+        rb = oo + n * OC
+        for (o = 0; o < OC; o++) {
+            val = 0.0
+            if (hasb) { val = p[ob + o] }
+            wb = ow + o * C
+            for (i = 0; i < C; i++) { val = val + inp[ib + i] * p[wb + i] }
+            out[rb + o] = val
+        }
+    }
+}
+
+void zk_matmul_back(floats dinp, int odi, floats dp, int odw, int odb, bool hasb, floats dout, int odo, floats inp, int oi, floats p, int ow, int N, int C, int OC) {
+    for (n = 0; n < N; n++) {
+        db = odi + n * C
+        for (o = 0; o < OC; o++) {
+            d = dout[odo + n * OC + o]
+            wb = ow + o * C
+            for (i = 0; i < C; i++) { dinp[db + i] = dinp[db + i] + p[wb + i] * d }
+        }
+    }
+    for (o = 0; o < OC; o++) {
+        wb = odw + o * C
+        for (n = 0; n < N; n++) {
+            d = dout[odo + n * OC + o]
+            if (hasb) { dp[odb + o] = dp[odb + o] + d }
+            ib = oi + n * C
+            for (i = 0; i < C; i++) { dp[wb + i] = dp[wb + i] + inp[ib + i] * d }
+        }
+    }
+}
+
+void zk_layernorm(floats out, int oo, floats mean, int om, floats rstd, int ors, floats inp, int oi, floats p, int ow, int ob, int N, int C) {
+    for (n = 0; n < N; n++) {
+        xb = oi + n * C
+        m = 0.0
+        for (i = 0; i < C; i++) { m = m + inp[xb + i] }
+        m = m / C
+        v = 0.0
+        for (i = 0; i < C; i++) {
+            x = inp[xb + i] - m
+            v = v + x * x
+        }
+        v = v / C
+        s = 1.0 / sqrt(v + 0.00001)
+        for (i = 0; i < C; i++) { out[oo + n * C + i] = s * (inp[xb + i] - m) * p[ow + i] + p[ob + i] }
+        mean[om + n] = m
+        rstd[ors + n] = s
+    }
+}
+
+void zk_layernorm_back(floats dinp, int odi, floats dp, int odw, int odb, floats dout, int odo, floats inp, int oi, floats p, int ow, floats mean, int om, floats rstd, int ors, int N, int C) {
+    for (n = 0; n < N; n++) {
+        m = mean[om + n]
+        s = rstd[ors + n]
+        dm = 0.0
+        dmn = 0.0
+        for (i = 0; i < C; i++) {
+            norm = (inp[oi + n * C + i] - m) * s
+            dn = p[ow + i] * dout[odo + n * C + i]
+            dm = dm + dn
+            dmn = dmn + dn * norm
+        }
+        dm = dm / C
+        dmn = dmn / C
+        for (i = 0; i < C; i++) {
+            norm = (inp[oi + n * C + i] - m) * s
+            g = dout[odo + n * C + i]
+            dn = p[ow + i] * g
+            dp[odb + i] = dp[odb + i] + g
+            dp[odw + i] = dp[odw + i] + norm * g
+            dinp[odi + n * C + i] = dinp[odi + n * C + i] + (dn - dm - norm * dmn) * s
+        }
+    }
+}
+
+// causal multi-head self-attention; inp holds q, k, v side by side (3C per row)
+void zk_attention(floats out, int oo, floats preatt, int opa, floats att, int oa, floats inp, int oi, int B, int T, int C, int NH) {
+    C3 = C * 3
+    hs = C / NH
+    scale = 1.0 / sqrt(hs)
+    for (b = 0; b < B; b++) {
+        for (t = 0; t < T; t++) {
+            for (h = 0; h < NH; h++) {
+                q = oi + b * T * C3 + t * C3 + h * hs
+                pb = opa + b * NH * T * T + h * T * T + t * T
+                ab = oa + b * NH * T * T + h * T * T + t * T
+                mx = -10000.0
+                for (t2 = 0; t2 <= t; t2++) {
+                    k = oi + b * T * C3 + t2 * C3 + h * hs + C
+                    val = 0.0
+                    for (i = 0; i < hs; i++) { val = val + inp[q + i] * inp[k + i] }
+                    val = val * scale
+                    if (val > mx) { mx = val }
+                    preatt[pb + t2] = val
+                }
+                sum = 0.0
+                for (t2 = 0; t2 <= t; t2++) {
+                    ev = exp(preatt[pb + t2] - mx)
+                    sum = sum + ev
+                    att[ab + t2] = ev
+                }
+                inv = 0.0
+                if (sum > 0.0) { inv = 1.0 / sum }
+                for (t2 = 0; t2 < T; t2++) {
+                    if (t2 <= t) { att[ab + t2] = att[ab + t2] * inv } else { att[ab + t2] = 0.0 }
+                }
+                ob = oo + b * T * C + t * C + h * hs
+                for (i = 0; i < hs; i++) { out[ob + i] = 0.0 }
+                for (t2 = 0; t2 <= t; t2++) {
+                    vb = oi + b * T * C3 + t2 * C3 + h * hs + C * 2
+                    a = att[ab + t2]
+                    for (i = 0; i < hs; i++) { out[ob + i] = out[ob + i] + a * inp[vb + i] }
+                }
+            }
+        }
+    }
+}
+
+void zk_attention_back(floats dinp, int odi, floats dpreatt, int odpa, floats datt, int oda, floats dout, int odo, floats inp, int oi, floats att, int oa, int B, int T, int C, int NH) {
+    C3 = C * 3
+    hs = C / NH
+    scale = 1.0 / sqrt(hs)
+    for (b = 0; b < B; b++) {
+        for (t = 0; t < T; t++) {
+            for (h = 0; h < NH; h++) {
+                ab = oa + b * NH * T * T + h * T * T + t * T
+                dab = oda + b * NH * T * T + h * T * T + t * T
+                dpb = odpa + b * NH * T * T + h * T * T + t * T
+                q = oi + b * T * C3 + t * C3 + h * hs
+                dq = odi + b * T * C3 + t * C3 + h * hs
+                go = odo + b * T * C + t * C + h * hs
+                for (t2 = 0; t2 <= t; t2++) {
+                    vb = oi + b * T * C3 + t2 * C3 + h * hs + C * 2
+                    dvb = odi + b * T * C3 + t2 * C3 + h * hs + C * 2
+                    a = att[ab + t2]
+                    for (i = 0; i < hs; i++) {
+                        datt[dab + t2] = datt[dab + t2] + inp[vb + i] * dout[go + i]
+                        dinp[dvb + i] = dinp[dvb + i] + a * dout[go + i]
+                    }
+                }
+                for (t2 = 0; t2 <= t; t2++) {
+                    for (t3 = 0; t3 <= t; t3++) {
+                        ind = 0.0
+                        if (t2 == t3) { ind = 1.0 }
+                        dpreatt[dpb + t3] = dpreatt[dpb + t3] + att[ab + t2] * (ind - att[ab + t3]) * datt[dab + t2]
+                    }
+                }
+                for (t2 = 0; t2 <= t; t2++) {
+                    kb = oi + b * T * C3 + t2 * C3 + h * hs + C
+                    dkb = odi + b * T * C3 + t2 * C3 + h * hs + C
+                    g = dpreatt[dpb + t2] * scale
+                    for (i = 0; i < hs; i++) {
+                        dinp[dq + i] = dinp[dq + i] + inp[kb + i] * g
+                        dinp[dkb + i] = dinp[dkb + i] + inp[q + i] * g
+                    }
+                }
+            }
+        }
+    }
+}
+
+void zk_gelu(floats out, int oo, floats inp, int oi, int N) {
+    s = 0.7978845608028654
+    for (i = 0; i < N; i++) {
+        x = inp[oi + i]
+        out[oo + i] = 0.5 * x * (1.0 + tanh(s * (x + 0.044715 * x * x * x)))
+    }
+}
+
+void zk_gelu_back(floats dinp, int odi, floats inp, int oi, floats dout, int odo, int N) {
+    s = 0.7978845608028654
+    for (i = 0; i < N; i++) {
+        x = inp[oi + i]
+        th = tanh(s * (x + 0.044715 * x * x * x))
+        sech2 = 1.0 - th * th
+        g = 0.5 * (1.0 + th) + x * 0.5 * sech2 * s * (1.0 + 3.0 * 0.044715 * x * x)
+        dinp[odi + i] = dinp[odi + i] + g * dout[odo + i]
+    }
+}
+
+void zk_tanh(floats out, int oo, floats inp, int oi, int N) {
+    for (i = 0; i < N; i++) { out[oo + i] = tanh(inp[oi + i]) }
+}
+
+void zk_tanh_back(floats dinp, int odi, floats out, int oo, floats dout, int odo, int N) {
+    for (i = 0; i < N; i++) {
+        y = out[oo + i]
+        dinp[odi + i] = dinp[odi + i] + (1.0 - y * y) * dout[odo + i]
+    }
+}
+
+void zk_add(floats out, int oo, floats a, int oa, floats b, int ob, int N) {
+    for (i = 0; i < N; i++) { out[oo + i] = a[oa + i] + b[ob + i] }
+}
+
+void zk_add_back(floats da, int oda, floats db, int odb, floats dout, int odo, int N) {
+    for (i = 0; i < N; i++) {
+        g = dout[odo + i]
+        da[oda + i] = da[oda + i] + g
+        db[odb + i] = db[odb + i] + g
+    }
+}
+
+// token + position embeddings
+void zk_embed(floats out, int oo, ints ids, floats p, int owte, int owpe, int B, int T, int C) {
+    for (b = 0; b < B; b++) {
+        for (t = 0; t < T; t++) {
+            ix = ids[b * T + t]
+            for (i = 0; i < C; i++) { out[oo + (b * T + t) * C + i] = p[owte + ix * C + i] + p[owpe + t * C + i] }
+        }
+    }
+}
+
+void zk_embed_back(floats dp, int owte, int owpe, floats dout, int odo, ints ids, int B, int T, int C) {
+    for (b = 0; b < B; b++) {
+        for (t = 0; t < T; t++) {
+            ix = ids[b * T + t]
+            for (i = 0; i < C; i++) {
+                g = dout[odo + (b * T + t) * C + i]
+                dp[owte + ix * C + i] = dp[owte + ix * C + i] + g
+                dp[owpe + t * C + i] = dp[owpe + t * C + i] + g
+            }
+        }
+    }
+}
+
+void zk_softmax(floats probs, int op, floats logits, int ol, int N, int V) {
+    for (n = 0; n < N; n++) {
+        mx = -1000000000.0
+        for (i = 0; i < V; i++) {
+            if (logits[ol + n * V + i] > mx) { mx = logits[ol + n * V + i] }
+        }
+        sum = 0.0
+        for (i = 0; i < V; i++) {
+            e = exp(logits[ol + n * V + i] - mx)
+            probs[op + n * V + i] = e
+            sum = sum + e
+        }
+        for (i = 0; i < V; i++) { probs[op + n * V + i] = probs[op + n * V + i] / sum }
+    }
+}
+
+// mean cross-entropy loss of the targets
+float zk_loss(floats probs, int op, ints targets, int N, int V) {
+    total = 0.0
+    for (n = 0; n < N; n++) {
+        pr = probs[op + n * V + targets[n]]
+        if (pr < 0.0000000001) { pr = 0.0000000001 }
+        total = total - ln(pr)
+    }
+    return total / N
+}
+
+void zk_loss_back(floats dlogits, int odl, floats probs, int op, ints targets, int N, int V) {
+    dl = 1.0 / N
+    for (n = 0; n < N; n++) {
+        y = targets[n]
+        for (i = 0; i < V; i++) {
+            ind = 0.0
+            if (i == y) { ind = 1.0 }
+            dlogits[odl + n * V + i] = dlogits[odl + n * V + i] + (probs[op + n * V + i] - ind) * dl
+        }
+    }
+}
+
+// mean squared error (regression)
+float zk_mse(floats out, int oo, floats y, ints rows, int N, int D) {
+    total = 0.0
+    for (n = 0; n < N; n++) {
+        for (j = 0; j < D; j++) {
+            e = out[oo + n * D + j] - y[rows[n] * D + j]
+            total = total + e * e
+        }
+    }
+    return total / (N * D)
+}
+
+void zk_mse_back(floats dout, int odo, floats out, int oo, floats y, ints rows, int N, int D) {
+    for (n = 0; n < N; n++) {
+        for (j = 0; j < D; j++) {
+            dout[odo + n * D + j] = 2.0 * (out[oo + n * D + j] - y[rows[n] * D + j]) / (N * D)
+        }
+    }
+}
+
+// keep gradients from exploding: scale them so their total size is at most maxnorm
+void zk_clip(floats g, int n, float maxnorm) {
+    s = 0.0
+    for (i = 0; i < n; i++) { s = s + g[i] * g[i] }
+    s = sqrt(s)
+    if (s > maxnorm) {
+        k = maxnorm / s
+        for (i = 0; i < n; i++) { g[i] = g[i] * k }
+    }
+}
+
+// AdamW optimizer step (bc1 = beta1^t, bc2 = beta2^t)
+void zk_adamw(floats p, floats g, floats m, floats v, int n, float lr, float wd, float bc1, float bc2) {
+    b1 = 0.9
+    b2 = 0.999
+    for (i = 0; i < n; i++) {
+        gi = g[i]
+        m[i] = b1 * m[i] + (1.0 - b1) * gi
+        v[i] = b2 * v[i] + (1.0 - b2) * gi * gi
+        mh = m[i] / (1.0 - bc1)
+        vh = v[i] / (1.0 - bc2)
+        p[i] = p[i] - lr * (mh / (sqrt(vh) + 0.00000001) + wd * p[i])
+    }
+}
+
+// random normal init
+void zk_init(floats p, int o, int n, float scale) {
+    for (i = 0; i < n; i++) { p[o + i] = randn() * scale }
+}
+
+void zk_fill(floats p, int o, int n, float value) {
+    for (i = 0; i < n; i++) { p[o + i] = value }
+}
+
+// shuffled order 0..n-1 (Fisher-Yates)
+void zk_shuffle(ints order, int n) {
+    for (i = 0; i < n; i++) { order[i] = i }
+    for (i = n - 1; i > 0; i--) {
+        j = int(rand() * (i + 1))
+        if (j > i) { j = i }
+        t = order[i]
+        order[i] = order[j]
+        order[j] = t
+    }
+}
+
+// pick the next token from a probability row (temperature: lower = safer)
+int zk_sample(floats logits, int ol, int V, float temperature, ints banned) {
+    temp = temperature
+    if (temp < 0.01) { temp = 0.01 }
+    mx = -1000000000.0
+    for (i = 0; i < V; i++) {
+        if (banned[i] == 0 && logits[ol + i] > mx) { mx = logits[ol + i] }
+    }
+    sum = 0.0
+    for (i = 0; i < V; i++) {
+        if (banned[i] == 0) { sum = sum + exp((logits[ol + i] - mx) / temp) }
+    }
+    r = rand() * sum
+    acc = 0.0
+    last = 0
+    for (i = 0; i < V; i++) {
+        if (banned[i] == 0) {
+            acc = acc + exp((logits[ol + i] - mx) / temp)
+            last = i
+            if (acc >= r) { return i }
+        }
+    }
+    return last
+}
+
+// copy a window of tokens: inp = data[s .. s+T), targets = data[s+1 .. s+T+1)
+void zk_window(ints inp, ints targets, int at, ints data, int s, int T) {
+    for (t = 0; t < T; t++) {
+        inp[at + t] = data[s + t]
+        targets[at + t] = data[s + t + 1]
+    }
+}

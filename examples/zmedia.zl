@@ -1,0 +1,60 @@
+#import { media }
+#import { zargv }
+
+// zmedia -play dosya
+// zmedia -convert format kaynak [hedef] [-ai] [-play]
+
+komut = zargv.get(1, "")
+
+// -ai ve -play komutun herhangi bir yerinde olabilir
+ai = false
+oynat = false
+for (a in argv) {
+    if (a == "-ai") { ai = true }
+    if (a == "-play") { oynat = true }
+}
+
+if (komut == "-play") {
+    dosya = zargv.get(2, "")
+    if (dosya == "") {
+        log("[-] kullanım: zmedia -play dosya")
+        zargv.exit(1)
+    }
+    media.play(dosya)
+} elif (komut == "-convert") {
+    bicim = zargv.get(2, "")
+    kaynak = zargv.get(3, "")
+    hedef = zargv.get(4, "")
+    if (hedef == "-ai" || hedef == "-play") { hedef = "" }
+    if (bicim == "" || kaynak == "") {
+        log("[-] kullanım: zmedia -convert format kaynak [hedef] [-ai] [-play]")
+        zargv.exit(1)
+    }
+    if (ai) {
+        media.ai(true)
+    } else {
+        log("[+] AI olmadan devam ediliyor")
+    }
+    mfile = media.convert(kaynak, bicim, hedef)
+    if (mfile == "") {
+        log("[-] dönüştürülemedi")
+        zargv.exit(1)
+    }
+    if (oynat) {
+        log("[?] Gerçekten oynatılsın mı? [y/n]")
+        k = waitkey()
+        if (k == "y") {
+            log("[+] Oynatılıyor:")
+            for (i in [3, 2, 1]) {
+                log(i)
+                wait(1)
+            }
+            media.play(mfile)
+        } else {
+            log("[+] Oynatılmadı")
+        }
+    }
+} else {
+    log("zmedia -play dosya")
+    log("zmedia -convert format kaynak [hedef] [-ai] [-play]")
+}

@@ -1,0 +1,55 @@
+int fib(int n) {
+    if (n < 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+int toplam(int n) {
+    int s = 0
+    for (int i = 0; i < n; i++) { s = s + i % 7 }
+    return s
+}
+
+int mandel(int w) {
+    int count = 0
+    for (int y = 0; y < w; y++) {
+        for (int x = 0; x < w; x++) {
+            float cr = x * 3.0 / w - 2.0
+            float ci = y * 2.0 / w - 1.0
+            float zr = 0.0
+            float zi = 0.0
+            int k = 0
+            while (k < 50 && zr * zr + zi * zi < 4.0) {
+                float t = zr * zr - zi * zi + cr
+                zi = 2.0 * zr * zi + ci
+                zr = t
+                k++
+            }
+            if (k == 50) { count++ }
+        }
+    }
+    return count
+}
+
+float dizi(int n) {
+    a = floats(n)
+    for (int i = 0; i < n; i++) { a[i] = i * 0.5 }
+    float s = 0.0
+    for (int i = 0; i < n; i++) { s = s + a[i] }
+    return s
+}
+
+which = argv[1]
+if (which == "fib") { log(fib(32)) }
+if (which == "loop") { log(toplam(100000000)) }
+if (which == "mandel") { log(mandel(1000)) }
+if (which == "array") { log(dizi(10000000)) }
+if (which == "list") {
+    l = []
+    for (int i = 0; i < 1000000; i++) { l.add(i) }
+    log(len(l))
+}
+if (which == "text") {
+    s = ""
+    for (int i = 0; i < 200000; i++) { s = s + "a" }
+    log(len(s))
+}

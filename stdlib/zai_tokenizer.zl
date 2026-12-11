@@ -1,0 +1,397 @@
+// =====================================================================
+//  zai tokenizer — byte-level BPE written in ZL
+//  Text is turned into bytes, then the most common neighbouring pairs
+//  are merged again and again ("BPE"). Every merge becomes a new token.
+//  Special tokens like <|user|> are always kept as one token.
+// =====================================================================
+
+// ---- fast helpers (fully typed -> compiled to machine code) ----
+
+// is pair (a, b) allowed to merge? (keeps words apart: never glue across a
+// space or a new line, and never make a token longer than 32 bytes)
+bool zt_allowed(int a, int b, ints first, ints last, ints tlen) {
+    if (first[b] == 32 || first[b] == 10 || last[a] == 10) { return false }
+    if (tlen[a] + tlen[b] > 32) { return false }
+    return true
+}
+
+// most frequent allowed pair, as a * V + b  (-1 when nothing repeats)
+int zt_best_pair(ints toks, int n, ints counts, int V, ints first, ints last, ints tlen) {
+    best = 1
+    code = -1
+    for (i = 0; i + 1 < n; i++) {
+        a = toks[i]
+        b = toks[i + 1]
+        if (a >= 0 && b >= 0 && zt_allowed(a, b, first, last, tlen)) {
+            k = a * V + b
+            counts[k] += 1
+            c = counts[k]
+            if (c > best || (c == best && k < code)) {
+                best = c
+                code = k
+            }
+        }
+    }
+    // clean the table for next time (only the cells we touched)
+    for (i = 0; i + 1 < n; i++) {
+        a = toks[i]
+        b = toks[i + 1]
+        if (a >= 0 && b >= 0) { counts[a * V + b] = 0 }
+    }
+    return code
+}
+
+// replace every (a, b) with id, in place; returns the new length
+int zt_merge(ints toks, int n, int a, int b, int id) {
+    w = 0
+    i = 0
+    while (i < n) {
+        if (i + 1 < n && toks[i] == a && toks[i + 1] == b) {
+            toks[w] = id
+            i += 2
+        } else {
+            toks[w] = toks[i]
+            i += 1
+        }
+        w += 1
+    }
+    return w
+}
+
+// does pat appear in data at position pos?
+bool zt_match_at(ints data, int pos, ints pat) {
+    m = len(pat)
+    if (m == 0 || pos + m > len(data)) { return false }
+    for (j = 0; j < m; j++) {
+        if (data[pos + j] != pat[j]) { return false }
+    }
+    return true
+}
+
+// copy src[0..n) into dst starting at at; returns new end
+int zt_append(ints dst, int at, ints src, int n) {
+    for (i = 0; i < n; i++) { dst[at + i] = src[i] }
+    return at + n
+}
+
+// first n items as a new array
+ints zt_take(ints src, int n) {
+    out = ints(n)
+    for (i = 0; i < n; i++) { out[i] = src[i] }
+    return out
+}
+
+// encode one plain piece of bytes with the learned merges, append to out
+int zt_encode_piece(ints data, int start, int end, ints ma, ints mb, int nm, ints out, int at) {
+    n = end - start
+    if (n <= 0) { return at }
+    seg = ints(n)
+    for (i = 0; i < n; i++) { seg[i] = data[start + i] }
+    for (k = 0; k < nm; k++) {
+        if (n < 2) { break }
+        n = zt_merge(seg, n, ma[k], mb[k], 256 + k)
+    }
+    return zt_append(out, at, seg, n)
+}
+
+// token ids -> bytes (each token knows where its bytes are in pool)
+int zt_decode(ints ids, int n, ints tstart, ints tlen, ints pool, ints out, int V) {
+    w = 0
+    for (i = 0; i < n; i++) {
+        id = ids[i]
+        if (id >= 0 && id < V) {
+            s = tstart[id]
+            for (j = 0; j < tlen[id]; j++) {
+                out[w] = pool[s + j]
+                w += 1
+            }
+        }
+    }
+    return w
+}
+
+int zt_decoded_size(ints ids, int n, ints tlen, int V) {
+    t = 0
+    for (i = 0; i < n; i++) {
+        if (ids[i] >= 0 && ids[i] < V) { t += tlen[ids[i]] }
+    }
+    return t
+}
+
+// ---- the tokenizer object ----
+
+module ZaiTokenizer {
+    __construct__(self) {
+        self.nmerges = 0
+        self.vocab = 256
+        self.specials = []
+        self.special_bytes = []
+        self.ma = ints(0)
+        self.mb = ints(0)
+        self.tstart = ints(0)
+        self.tlen = ints(0)
+        self.pool = ints(0)
+        self.build_table()
+    }
+
+    // rebuild the "id -> bytes" table from merges and special tokens
+    void build_table(self) {
+        int nm = self.nmerges
+        int ns = len(self.specials)
+        int V = 256 + nm + ns
+        ints ma = self.ma
+        ints mb = self.mb
+        tstart = ints(V)
+        tlen = ints(V)
+        int total = 256
+        for (k = 0; k < nm; k++) { total = total + 64 }
+        for (k = 0; k < ns; k++) { total = total + len(self.special_bytes[k]) }
+        pool = ints(total)
+        int w = 0
+        for (b = 0; b < 256; b++) {
+            pool[w] = b
+            tstart[b] = w
+            tlen[b] = 1
+            w += 1
+        }
+        for (k = 0; k < nm; k++) {
+            int id = 256 + k
+            int a = ma[k]
+            int c = mb[k]
+            tstart[id] = w
+            for (j = 0; j < tlen[a]; j++) {
+                pool[w] = pool[tstart[a] + j]
+                w += 1
+            }
+            for (j = 0; j < tlen[c]; j++) {
+                pool[w] = pool[tstart[c] + j]
+                w += 1
+            }
+            tlen[id] = tlen[a] + tlen[c]
+        }
+        for (k = 0; k < ns; k++) {
+            ints sb = self.special_bytes[k]
+            int id = 256 + nm + k
+            tstart[id] = w
+            for (j = 0; j < len(sb); j++) {
+                pool[w] = sb[j]
+                w += 1
+            }
+            tlen[id] = len(sb)
+        }
+        self.tstart = tstart
+        self.tlen = tlen
+        self.pool = pool
+        self.vocab = V
+    }
+
+    // add a token that is never split, e.g. "<|user|>"
+    int add_special(self, text) {
+        for (k = 0; k < len(self.specials); k++) {
+            if (self.specials[k] == text) { return 256 + self.nmerges + k }
+        }
+        self.specials.add(text)
+        self.special_bytes.add(bytes(text))
+        self.build_table()
+        return self.vocab - 1
+    }
+
+    // learn merges from a text until the vocabulary has `size` tokens
+    void train(self, text, size = 512, verbose = true) {
+        int ns = len(self.specials)
+        int target = size - ns
+        if (target <= 256) { target = 257 }
+        if (target > 2048) {
+            log("[zai] tokenizer: size is limited to 2048, using 2048")
+            target = 2048
+        }
+        // special tokens are taken out of the training text
+        clean = text
+        for (k = 0; k < ns; k++) { clean = replace(clean, self.specials[k], "\n") }
+        ints data = bytes(clean)
+        int n = len(data)
+        ints toks = copy(data)
+        int V = target
+        ints counts = ints(V * V)
+        ints first = ints(V)
+        ints last = ints(V)
+        ints tl = ints(V)
+        for (b = 0; b < 256; b++) {
+            first[b] = b
+            last[b] = b
+            tl[b] = 1
+        }
+        ints ma = ints(V)
+        ints mb = ints(V)
+        int nm = 0
+        int id = 256
+        while (id < V) {
+            int code = zt_best_pair(toks, n, counts, V, first, last, tl)
+            if (code < 0) { break }
+            int a = code / V
+            int c = code % V
+            n = zt_merge(toks, n, a, c, id)
+            ma[nm] = a
+            mb[nm] = c
+            first[id] = first[a]
+            last[id] = last[c]
+            tl[id] = tl[a] + tl[c]
+            nm += 1
+            id += 1
+        }
+        self.ma = zt_take(ma, nm)
+        self.mb = zt_take(mb, nm)
+        self.nmerges = nm
+        self.build_table()
+        if (verbose) {
+            log("[zai] tokenizer learned ", nm, " merges, vocabulary: ", self.vocab, " tokens (text: ", len(data), " bytes -> ", n, " tokens)")
+        }
+    }
+
+    void trainfile(self, path, size = 512) {
+        self.train(f.read(path), size)
+    }
+
+    // text -> list of token ids (ints)
+    ints encode(self, text) {
+        ints data = bytes(text)
+        int n = len(data)
+        out = ints(n + 1)
+        int at = 0
+        int nm = self.nmerges
+        int ns = len(self.specials)
+        ints ma = self.ma
+        ints mb = self.mb
+        int start = 0
+        int i = 0
+        while (i < n) {
+            int hit = -1
+            for (k = 0; k < ns; k++) {
+                if (hit < 0) {
+                    ints sb = self.special_bytes[k]
+                    if (zt_match_at(data, i, sb)) { hit = k }
+                }
+            }
+            if (hit >= 0) {
+                at = zt_encode_piece(data, start, i, ma, mb, nm, out, at)
+                out[at] = 256 + nm + hit
+                at += 1
+                ints hb = self.special_bytes[hit]
+                i = i + len(hb)
+                start = i
+            } else {
+                i += 1
+            }
+        }
+        at = zt_encode_piece(data, start, n, ma, mb, nm, out, at)
+        return zt_take(out, at)
+    }
+
+    // token ids -> text
+    string decode(self, ids) {
+        ints t = ids
+        int n = len(t)
+        int V = self.vocab
+        ints tlen = self.tlen
+        out = ints(zt_decoded_size(t, n, tlen, V))
+        int m = zt_decode(t, n, self.tstart, tlen, self.pool, out, V)
+        return text_of(out, 0, m)
+    }
+
+    // the text of one token
+    string token(self, id) {
+        one = ints(1)
+        one[0] = id
+        return self.decode(one)
+    }
+
+    // text -> list of token texts (handy to see how text is split)
+    array tokens(self, text) {
+        ints ids = self.encode(text)
+        parts = []
+        for (i = 0; i < len(ids); i++) { parts.add(self.token(ids[i])) }
+        return parts
+    }
+
+    int id(self, text) {
+        ints ids = self.encode(text)
+        if (len(ids) != 1) { return -1 }
+        return ids[0]
+    }
+
+    int size(self) { return self.vocab }
+
+    // pack into one ints array (used by save and by model files)
+    ints pack(self) {
+        int nm = self.nmerges
+        int ns = len(self.specials)
+        int total = 3 + 2 * nm
+        for (k = 0; k < ns; k++) { total = total + 1 + len(self.special_bytes[k]) }
+        p = ints(total)
+        p[0] = 7461
+        p[1] = nm
+        p[2] = ns
+        int w = 3
+        ints ma = self.ma
+        ints mb = self.mb
+        for (k = 0; k < nm; k++) {
+            p[w] = ma[k]
+            p[w + 1] = mb[k]
+            w += 2
+        }
+        for (k = 0; k < ns; k++) {
+            ints sb = self.special_bytes[k]
+            p[w] = len(sb)
+            w += 1
+            for (j = 0; j < len(sb); j++) {
+                p[w] = sb[j]
+                w += 1
+            }
+        }
+        return p
+    }
+
+    void unpack(self, p) {
+        ints q = p
+        if (len(q) < 3 || q[0] != 7461) {
+            log("[zai] not a zai tokenizer")
+            return
+        }
+        int nm = q[1]
+        int ns = q[2]
+        ma = ints(nm)
+        mb = ints(nm)
+        int w = 3
+        for (k = 0; k < nm; k++) {
+            ma[k] = q[w]
+            mb[k] = q[w + 1]
+            w += 2
+        }
+        self.ma = ma
+        self.mb = mb
+        self.nmerges = nm
+        self.specials = []
+        self.special_bytes = []
+        for (k = 0; k < ns; k++) {
+            int m = q[w]
+            w += 1
+            sb = ints(m)
+            for (j = 0; j < m; j++) { sb[j] = q[w + j] }
+            w = w + m
+            self.specials.add(text_of(sb))
+            self.special_bytes.add(sb)
+        }
+        self.build_table()
+    }
+
+    void save(self, path) {
+        f.savearray(path, self.pack())
+        log("[zai] tokenizer saved: ", path)
+    }
+
+    void info(self) {
+        log("--- zai tokenizer ---")
+        log(" vocabulary: ", self.vocab, " tokens (256 bytes + ", self.nmerges, " merges + ", len(self.specials), " special)")
+        log(" special tokens: ", self.specials)
+    }
+}

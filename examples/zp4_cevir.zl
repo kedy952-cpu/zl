@@ -1,0 +1,18 @@
+// zp4_cevir.zl — bir videoyu zp4'e çevir ve oynat
+#import { media }
+
+kaynak = "video.mp4"
+
+bilgi = media.open(kaynak)
+if (bilgi != None) {
+    bilgi.info()
+
+    // Büyük videoda çevirme uzun sürer. Hızlandırmak için önce küçült:
+    // media.graphics("720p")
+
+    zp4 = media.convert(kaynak, "zp4", "videolarim/kayit.zp4")
+    if (zp4 != "") {
+        media.open(zp4).info()
+        media.play(zp4)
+    }
+}

@@ -1,0 +1,23 @@
+// Ursina (Python 3D oyun motoru) ZL'den
+//   kurulum: zl install ursina   (ya da zl install py:ursina)
+#import { py:ursina }
+
+app = ursina.Ursina()
+
+kup = ursina.Entity(model="cube", color=ursina.color.orange, scale=2, texture="white_cube")
+zemin = ursina.Entity(model="plane", scale=20, color=ursina.color.gray, y=-1)
+ursina.EditorCamera()          // fareyle etrafına bak (sağ tık + sürükle)
+
+// Ursina her karede Python'daki update() fonksiyonunu çağırır.
+// ZL nesnesini Python'a ver, update'i Python'da yaz:
+py.set("kup", kup)
+py.exec("
+from ursina import time, held_keys
+def update():
+    kup.rotation_y += 60 * time.dt
+    kup.x += (held_keys['d'] - held_keys['a']) * 4 * time.dt
+    kup.z += (held_keys['w'] - held_keys['s']) * 4 * time.dt
+")
+
+app.run()                      // pencere kapanınca program devam eder
+log("oyun kapandı")

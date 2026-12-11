@@ -1,0 +1,17 @@
+#import { yt }
+#import { media }
+
+videourl = "https://www.youtube.com/watch?v=zsRC8VuEYcI&list=RDzsRC8VuEYcI&start_radio=1"
+
+yt.quality = 720                             // indirilen kalite
+media.graphics(1920, 1080, false, 30)        // AI sonucu: 1080p, 30 fps
+media.ai(true)
+
+vid = yt.download(videourl, "videolar/")
+if (vid != "") {
+    yeni = media.convert(vid, "zp3", "videolar/mv.zp3")   // videolar klasörüne mv.zp4 olarak kaydeder
+    if (yeni != "") {
+        media.player_app("mpv")
+        media.play(yeni)
+    }
+}

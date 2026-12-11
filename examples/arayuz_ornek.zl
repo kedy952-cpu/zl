@@ -1,0 +1,29 @@
+#import { zgraphics }
+
+void gonder() {
+    log("gönderildi: ", isim.get(), " | ", secim.get(), " | ", ses.get(), " | ", hatirla.get())
+    bar.set(ses.get() / 100)
+}
+
+void degisti(v) {
+    log("seçim: ", v)
+}
+
+app = zgraphics.App(480, 380, "ZL Uygulama")
+app.theme("dark", "blue")
+baslik = app.label("Kayıt formu", 20, 16)
+baslik.font(20, true)
+isim = app.entry(20, 60, 220, "adını yaz")
+sifre = app.password(20, 100, 220, "şifre")
+btn = app.button("Gönder", 20, 145, gonder)
+hatirla = app.checkbox("Beni hatırla", 20, 190)
+karanlik = app.switch("Karanlık mod", 20, 228)
+karanlik.set(true)
+ses = app.slider(20, 270, 220, 0, 100)
+bar = app.progressbar(20, 305, 220)
+secim = app.optionmenu(["İstanbul", "Ankara", "İzmir"], 270, 60, 180, degisti)
+r1 = app.radio("Öğrenci", 270, 110)
+r2 = app.radio("Öğretmen", 270, 145)
+notlar = app.textbox(270, 185, 190, 140)
+app.run()
+log("kapandı, not: ", notlar.get())

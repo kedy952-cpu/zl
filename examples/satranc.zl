@@ -1,0 +1,320 @@
+#import { zgraphics }
+#import { satranc_motor }
+
+// ZL Satranç: bota karşı oyna. Taşına tıkla, sonra gideceği kareye tıkla.
+
+S = 76
+BX = 20
+BY = 64
+ACIK = "#ebecd0"
+KOYU = "#779556"
+
+module Oyun {
+    __construct__(self) {
+        self.tahta = yeniTahta()
+        self.secili = -1
+        self.hedef = []
+        self.son = []
+        self.bitti = false
+        self.botsira = false
+        self.renk = 1
+    }
+}
+
+// ---------- taş çizimleri (0..100 birimlik kutuda) ----------
+
+void egri(l, x0, y0, cx, cy, x1, y1) {
+    for (int i = 1; i <= 10; i++) {
+        t = i / 10.0
+        u = 1 - t
+        l.add(u * u * x0 + 2 * u * t * cx + t * t * x1)
+        l.add(u * u * y0 + 2 * u * t * cy + t * t * y1)
+    }
+}
+
+any yerlestir(l, x, y) {
+    o = []
+    int n = len(l)
+    for (int i = 0; i < n; i += 2) {
+        o.add(x + l[i] * S / 100.0)
+        o.add(y + l[i + 1] * S / 100.0)
+    }
+    return o
+}
+
+void sekil(l, x, y, dolgu, cizgi) {
+    p = yerlestir(l, x, y)
+    tahtaC.polygon(p, dolgu)
+    tahtaC.lines(p, cizgi, S * 0.035, true)
+}
+
+void kutu(x0, y0, x1, y1, x, y, dolgu, cizgi) {
+    sekil([x0, y0, x1, y0, x1, y1, x0, y1], x, y, dolgu, cizgi)
+}
+
+void top(cx, cy, r, x, y, dolgu, cizgi) {
+    k = S / 100.0
+    tahtaC.circle(x + cx * k, y + cy * k, r * k + S * 0.0175, cizgi)
+    tahtaC.circle(x + cx * k, y + cy * k, r * k - S * 0.0175, dolgu)
+}
+
+void cizgi(x0, y0, x1, y1, x, y, renk) {
+    k = S / 100.0
+    tahtaC.line(x + x0 * k, y + y0 * k, x + x1 * k, y + y1 * k, renk, S * 0.03)
+}
+
+TABAN = [22, 88, 78, 88, 78, 83, 72, 77, 28, 77, 22, 83]
+
+PIYON = [31, 77]
+egri(PIYON, 31, 77, 33, 60, 42, 52)
+PIYON.extend([58, 52])
+egri(PIYON, 58, 52, 67, 60, 69, 77)
+
+KALE = [34, 70, 37, 43, 63, 43, 66, 70]
+KALEUST = [29, 37, 29, 16, 39, 16, 39, 23, 45.5, 23, 45.5, 16, 54.5, 16, 54.5, 23, 61, 23, 61, 16, 71, 16, 71, 37]
+
+FILGOVDE = [36, 71]
+egri(FILGOVDE, 36, 71, 42, 60, 43, 50)
+FILGOVDE.extend([57, 50])
+egri(FILGOVDE, 57, 50, 58, 60, 64, 71)
+FILBAS = [50, 18]
+egri(FILBAS, 50, 18, 70, 32, 61, 45)
+FILBAS.extend([39, 45])
+egri(FILBAS, 39, 45, 30, 32, 50, 18)
+
+VEZIR = [30, 70, 20, 34, 34, 54, 35, 26, 44, 52, 50, 22, 56, 52, 65, 26, 66, 54, 80, 34, 70, 70]
+
+SAH = [30, 70]
+egri(SAH, 30, 70, 22, 48, 34, 41)
+SAH.extend([66, 41])
+egri(SAH, 66, 41, 78, 48, 70, 70)
+HAC = [46, 5, 54, 5, 54, 12, 61, 12, 61, 20, 54, 20, 54, 34, 46, 34, 46, 20, 39, 20, 39, 12, 46, 12]
+
+AT = [32, 70]
+egri(AT, 32, 70, 33, 58, 46, 50)
+AT.extend([40, 45, 30, 50, 22, 49, 17, 43, 20, 36, 34, 24, 39, 17, 44, 9, 50, 17, 58, 19])
+egri(AT, 58, 19, 75, 27, 77, 46)
+egri(AT, 77, 46, 79, 60, 73, 70)
+
+void tasCiz(int p, x, y) {
+    if (p == 0) { return }
+    dolgu = "#f9f9f9"
+    hat = "#3d3a37"
+    ic = "#3d3a37"
+    if (p < 0) {
+        dolgu = "#565352"
+        hat = "#22201e"
+        ic = "#a8a5a3"
+    }
+    int t = abs(p)
+    g = yerlestir(TABAN, x + S * 0.015, y + S * 0.02)
+    tahtaC.polygon(g, "#00000030")
+    sekil(TABAN, x, y, dolgu, hat)
+    if (t == 1) {
+        sekil(PIYON, x, y, dolgu, hat)
+        kutu(36, 46, 64, 53, x, y, dolgu, hat)
+        top(50, 33, 13, x, y, dolgu, hat)
+    }
+    if (t == 4) {
+        kutu(28, 70, 72, 78, x, y, dolgu, hat)
+        sekil(KALE, x, y, dolgu, hat)
+        sekil(KALEUST, x, y, dolgu, hat)
+        cizgi(31, 43, 69, 43, x, y, hat)
+    }
+    if (t == 3) {
+        kutu(30, 71, 70, 78, x, y, dolgu, hat)
+        sekil(FILGOVDE, x, y, dolgu, hat)
+        top(50, 14, 5, x, y, dolgu, hat)
+        sekil(FILBAS, x, y, dolgu, hat)
+        kutu(36, 45, 64, 51, x, y, dolgu, hat)
+        cizgi(53, 26, 58, 37, x, y, ic)
+    }
+    if (t == 5) {
+        kutu(28, 70, 72, 78, x, y, dolgu, hat)
+        sekil(VEZIR, x, y, dolgu, hat)
+        top(20, 31, 5, x, y, dolgu, hat)
+        top(35, 23, 5, x, y, dolgu, hat)
+        top(50, 19, 5, x, y, dolgu, hat)
+        top(65, 23, 5, x, y, dolgu, hat)
+        top(80, 31, 5, x, y, dolgu, hat)
+        cizgi(29, 62, 71, 62, x, y, ic)
+    }
+    if (t == 6) {
+        sekil(HAC, x, y, dolgu, hat)
+        kutu(28, 70, 72, 78, x, y, dolgu, hat)
+        sekil(SAH, x, y, dolgu, hat)
+        kutu(38, 33, 62, 41, x, y, dolgu, hat)
+        cizgi(29, 62, 71, 62, x, y, ic)
+    }
+    if (t == 2) {
+        kutu(28, 70, 74, 78, x, y, dolgu, hat)
+        sekil(AT, x, y, dolgu, hat)
+        k = S / 100.0
+        tahtaC.circle(x + 35 * k, y + 32 * k, S * 0.03, ic)
+        cizgi(62, 24, 70, 40, x, y, ic)
+    }
+}
+
+// ---------- tahta ----------
+
+// tahta karesi <-> ekrandaki yer (siyahla oynarken tahta döner)
+int ekran(int i) {
+    if (oyun.renk == 1) { return i }
+    return 63 - i
+}
+
+void ciz() {
+    b = oyun.tahta
+    tahtaC.clear()
+    int sahk = -1
+    if (sahta(b, b[69]) == 1) { sahk = sahkare(b, b[69]) }
+    for (int i = 0; i < 64; i++) {
+        int e = ekran(i)
+        int r = e / 8
+        int c = e % 8
+        x = c * S
+        y = r * S
+        bool acik = (r + c) % 2 == 0
+        renk = KOYU
+        yazi = ACIK
+        if (acik) {
+            renk = ACIK
+            yazi = KOYU
+        }
+        if (oyun.son.count(i) > 0 || i == oyun.secili) {
+            if (acik) { renk = "#f5f682" } else { renk = "#b9ca43" }
+        }
+        tahtaC.rect(x, y, S, S, renk)
+        if (i == sahk) {
+            tahtaC.circle(x + S / 2, y + S / 2, S * 0.48, "#e5484d90")
+            tahtaC.circle(x + S / 2, y + S / 2, S * 0.36, "#e5484dc0")
+        }
+        satir = "87654321"
+        sutun = "abcdefgh"
+        if (oyun.renk == -1) {
+            satir = "12345678"
+            sutun = "hgfedcba"
+        }
+        if (c == 0) { tahtaC.write(satir[r], x + 4, y + 3, yazi, S * 0.17, true) }
+        if (r == 7) { tahtaC.write(sutun[c], x + S - 4, y + S - S * 0.26, yazi, S * 0.17, true, "right") }
+        tasCiz(b[i], x, y)
+        if (oyun.hedef.count(i) > 0) {
+            if (b[i] != 0) {
+                tahtaC.ring(x + S / 2, y + S / 2, S * 0.47, S * 0.09, "#00000026")
+            } else {
+                tahtaC.circle(x + S / 2, y + S / 2, S * 0.16, "#00000026")
+            }
+        }
+    }
+}
+
+void durumYaz() {
+    b = oyun.tahta
+    ml = ints(256)
+    int n = yasal(b, ml)
+    bool benim = b[69] == oyun.renk
+    if (n == 0) {
+        oyun.bitti = true
+        if (sahta(b, b[69]) == 1) {
+            if (benim) { durum.set_text("Şah mat! Bot kazandı.") } else { durum.set_text("Şah mat! Sen kazandın.") }
+        } else {
+            durum.set_text("Pat, berabere.")
+        }
+        return
+    }
+    if (benim) {
+        if (sahta(b, b[69]) == 1) { durum.set_text("Şah! Sıra sende.") } else { durum.set_text("Sıra sende.") }
+    } else {
+        durum.set_text("Bot düşünüyor...")
+    }
+}
+
+void oynat(int m) {
+    oyna(oyun.tahta, m)
+    oyun.son = [m % 64, (m / 64) % 64]
+    oyun.secili = -1
+    oyun.hedef = []
+    durumYaz()
+    ciz()
+}
+
+void tikla(int i) {
+    b = oyun.tahta
+    if (oyun.bitti || oyun.botsira || b[69] != oyun.renk) { return }
+    if (oyun.secili >= 0 && oyun.hedef.count(i) > 0) {
+        ml = ints(256)
+        int n = yasal(b, ml)
+        for (int j = 1; j <= n; j++) {
+            int m = ml[j]
+            if (m % 64 == oyun.secili && (m / 64) % 64 == i) {
+                oynat(m)
+                oyun.botsira = !oyun.bitti
+                return
+            }
+        }
+    }
+    bool ayni = i == oyun.secili
+    oyun.secili = -1
+    oyun.hedef = []
+    if (!ayni && b[i] * oyun.renk > 0) {
+        oyun.secili = i
+        ml = ints(256)
+        int n = yasal(b, ml)
+        for (int j = 1; j <= n; j++) {
+            if (ml[j] % 64 == i) { oyun.hedef.add((ml[j] / 64) % 64) }
+        }
+    }
+    ciz()
+}
+
+void yeniOyun() {
+    oyun.tahta = yeniTahta()
+    oyun.secili = -1
+    oyun.hedef = []
+    oyun.son = []
+    oyun.bitti = false
+    oyun.renk = 1
+    if (renkSec.get() == "Siyah") { oyun.renk = -1 }
+    oyun.botsira = oyun.renk == -1
+    durumYaz()
+    ciz()
+}
+
+void renkDegisti(secim) { yeniOyun() }
+
+int derinlik() {
+    z = zorluk.get()
+    if (z == "Kolay") { return 2 }
+    if (z == "Zor") { return 5 }
+    return 4
+}
+
+oyun = Oyun()
+app = zgraphics.App(BX * 2 + S * 8, BY + S * 8 + 56, "ZL Satranç")
+app.theme("dark", "green")
+app.bg("#302e2b")
+baslik = app.label("ZL Satranç", BX, 16)
+baslik.font(22, true)
+app.button("Yeni oyun", BX + S * 8 - 380, 16, yeniOyun, 110)
+renkSec = app.optionmenu(["Beyaz", "Siyah"], BX + S * 8 - 260, 16, 120, renkDegisti)
+zorluk = app.optionmenu(["Kolay", "Orta", "Zor"], BX + S * 8 - 130, 16, 130)
+zorluk.set("Orta")
+tahtaC = app.canvas(BX, BY, S * 8, S * 8)
+durum = app.label("Sıra sende.", BX, BY + S * 8 + 14, 400)
+durum.font(16)
+ciz()
+
+while (app.update()) {
+    if (tahtaC.clicked()) {
+        k = tahtaC.click_pos()
+        int c = int(k[0] / S)
+        int r = int(k[1] / S)
+        if (c >= 0 && c < 8 && r >= 0 && r < 8) { tikla(ekran(r * 8 + c)) }
+    }
+    if (oyun.botsira) {
+        app.update()
+        int m = enIyi(oyun.tahta, derinlik())
+        oyun.botsira = false
+        if (m >= 0) { oynat(m) }
+    }
+}

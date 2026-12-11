@@ -1,0 +1,20 @@
+#import { media }
+
+// zp4 videolarını AI katmanıyla oynatır
+// (gürültü temizleme, 4K'ya büyütme, keskinleştirme, otomatik renk)
+
+media.graphics("4k")        // çıktı çözünürlüğü: 4k / 8k / 1080p
+media.component("metal")    // Mac GPU'su
+media.ai(true)              // AI katmanını aç
+
+videolar = ["videolarim/ekran.zp4"]
+
+for (v in videolar) {
+    if (f.exists(v)) {
+        log("oynatılıyor: ", v)
+        media.open(v).info()
+        media.play(v)
+    } else {
+        log("bulunamadı: ", v)
+    }
+}

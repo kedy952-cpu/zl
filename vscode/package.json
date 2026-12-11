@@ -1,0 +1,51 @@
+{
+  "name": "zl",
+  "displayName": "ZL",
+  "description": "ZL dili: renklendirme, tamamlama, örnekler, çalıştır/derle düğmeleri ve dosya simgesi",
+  "version": "2.0.0",
+  "publisher": "zl-lang",
+  "license": "MIT",
+  "icon": "icons/zl.png",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:zl"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "zl",
+        "aliases": ["ZL", "zl"],
+        "extensions": [".zl"],
+        "configuration": "./language-configuration.json",
+        "icon": { "light": "./icons/zl-file.png", "dark": "./icons/zl-file.png" }
+      }
+    ],
+    "grammars": [
+      { "language": "zl", "scopeName": "source.zl", "path": "./syntaxes/zl.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "zl", "path": "./snippets/zl.json" }
+    ],
+    "commands": [
+      { "command": "zl.run", "title": "ZL: Çalıştır", "icon": "$(play)" },
+      { "command": "zl.compile", "title": "ZL: Derle", "icon": "$(gear)" },
+      { "command": "zl.kernel", "title": "ZL: Kernel çalıştır", "icon": "$(terminal)" },
+      { "command": "zl.asm", "title": "ZL: Assembly göster" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "zl.run", "when": "resourceLangId == zl", "group": "navigation@1" },
+        { "command": "zl.compile", "when": "resourceLangId == zl", "group": "navigation@2" }
+      ]
+    },
+    "keybindings": [
+      { "command": "zl.run", "key": "f5", "when": "editorLangId == zl" }
+    ],
+    "configuration": {
+      "title": "ZL",
+      "properties": {
+        "zl.compilerPath": { "type": "string", "default": "", "description": "zl derleyicisinin yolu (boşsa ~/bin/zl ya da PATH'teki zl)" }
+      }
+    }
+  }
+}

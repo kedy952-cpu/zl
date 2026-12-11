@@ -1,0 +1,624 @@
+// =====================================================================
+//  url — internet and repositories
+//
+//    rep = repo("https://github.com/kullanici/proje")   // repository: clone / open
+//    rep.add("not.txt")                                 // add a file (copies it in)
+//    rep.remove("eski.txt")                             // take a file out
+//    rep.save("mesaj")                                  // commit + push
+//    request("https://site.com/veri.csv")               // download a file
+//    metin = url.get("https://site.com/api")            // read a page as text
+//    veri = url.json("https://site.com/api.json")       // read JSON as ZL values
+//    request("youtube.com", "indir/", "lofi")           // search a site, download the first hit
+//    bulunan = url.search("huggingface", "turkish")     // search: youtube, soundcloud,
+//    url.show(bulunan)                                  //   huggingface, hf-datasets, github, wikipedia
+//    bulunan[0].download("modeller/")
+//
+//  Uses git and curl (both come with macOS); YouTube/SoundCloud use yt-dlp (installed on first use).
+// =====================================================================
+
+module ZRepo {
+    __construct__(self, address, folder) {
+        self.address = address
+        self.folder = folder
+    }
+
+    string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
+
+    // run a git command inside the repository; returns its output
+    string git(self, args) {
+        return __media_capture("git -C " + self.q(self.folder) + " " + args + " 2>&1")
+    }
+
+    bool ok(self, args) {
+        return __media_run("git -C " + self.q(self.folder) + " " + args + " >/dev/null 2>&1") == 0
+    }
+
+    // where a file of the repository is on this computer
+    string path(self, name = "") {
+        if (name == "") { return self.folder }
+        return self.folder + "/" + name
+    }
+
+    // add a file or folder. A path outside the repository is copied in first
+    // (as `target`, or with its own name). Then it is staged for the next save.
+    bool add(self, thing, target = "") {
+        name = target
+        inside = substr(thing, 0, len(self.folder) + 1) == self.folder + "/"
+        if (f.exists(thing) && !inside) {
+            if (name == "") { name = __re_replace(thing, "^.*/", "") }
+            dest = self.path(name)
+            if (f.exists(dest)) { f.delete(dest, true) }
+            f.mkdir(__re_replace(dest, "/[^/]*$", ""))
+            f.copy(thing, dest)
+        } else {
+            if (name == "") { name = thing }
+            if (inside) { name = substr(thing, len(self.folder) + 1) }
+        }
+        if (!f.exists(self.path(name))) {
+            log("[url] not found: ", thing)
+            return false
+        }
+        if (!self.ok("add -- " + self.q(name))) {
+            log("[url] git add failed: ", self.git("add -- " + self.q(name)))
+            return false
+        }
+        log("[url] added: ", name)
+        return true
+    }
+
+    // write text into a file of the repository and add it
+    bool write(self, name, text) {
+        f.write(self.path(name), text)
+        return self.add(name)
+    }
+
+    string read(self, name) { return f.read(self.path(name)) }
+
+    // take a file or folder out of the repository (and off the disk)
+    bool remove(self, name) {
+        if (!f.exists(self.path(name))) {
+            log("[url] not in the repository: ", name)
+            return false
+        }
+        if (!self.ok("rm -r -q -- " + self.q(name))) {
+            f.delete(self.path(name), true)
+            self.ok("add -A -- " + self.q(name))
+        }
+        log("[url] removed: ", name)
+        return true
+    }
+
+    // files of the repository
+    array list(self) {
+        out = []
+        for (line in __re_split(self.git("ls-files"), "\n")) {
+            if (line != "") { out.add(line) }
+        }
+        return out
+    }
+
+    bool has(self, name) { return f.exists(self.path(name)) }
+
+    string status(self) { return self.git("status --short") }
+
+    // record the changes with a message
+    bool commit(self, message = "Update from ZL") {
+        self.ok("add -A")
+        if (self.status() == "") {
+            log("[url] nothing to save")
+            return true
+        }
+        if (!self.ok("commit -q -m " + self.q(message))) {
+            log("[url] commit failed: ", self.git("commit -q -m " + self.q(message)))
+            return false
+        }
+        log("[url] saved: ", message)
+        return true
+    }
+
+    // send to the server (needs permission: git login / GitHub token)
+    bool push(self) {
+        if (!self.ok("push -q -u origin HEAD")) {
+            log("[url] push failed: ", self.git("push -q -u origin HEAD"))
+            return false
+        }
+        log("[url] pushed to ", self.address)
+        return true
+    }
+
+    bool pull(self) {
+        out = self.git("pull -q --ff-only")
+        if (__re_find(__lower(out), "error|fatal") != "") {
+            log("[url] pull failed: ", out)
+            return false
+        }
+        return true
+    }
+
+    // commit + push in one step
+    bool save(self, message = "Update from ZL") {
+        if (!self.commit(message)) { return false }
+        if (self.address == "" || self.git("remote") == "") { return true }
+        return self.push()
+    }
+
+    array history(self, count = 10) {
+        out = []
+        for (line in __re_split(self.git("log --oneline -n " + string(count)), "\n")) {
+            if (line != "") { out.add(line) }
+        }
+        return out
+    }
+
+    string branch(self) { return __re_replace(self.git("rev-parse --abbrev-ref HEAD"), "\\s+", "") }
+
+    bool switch(self, name) {
+        if (self.ok("switch -q " + self.q(name))) { return true }
+        return self.ok("switch -q -c " + self.q(name))
+    }
+
+    void info(self) {
+        log("--- repository: ", self.address, " ---")
+        log(" folder: ", self.folder)
+        log(" branch: ", self.branch(), ", files: ", len(self.list()))
+        st = self.status()
+        if (st != "") { log(" changes:\n", st) }
+    }
+}
+
+// one search result: r.site, r.title, r.link, r.id, r.about; r.download("folder/")
+module ZFound {
+    __construct__(self, site, title, link, id, about) {
+        self.site = site
+        self.title = title
+        self.link = link
+        self.id = id
+        self.about = about
+    }
+
+    string download(self, target = "") { return url.download(self, target) }
+}
+
+module url {
+    __construct__(self) {
+        self.headers = []
+        self.timeout = 120
+        self.agent = "ZL-url/1.0"
+        self.lang = "en"
+        self.only = ""
+    }
+
+    string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
+
+    // extra header for every request, e.g. url.header("Authorization: Bearer TOKEN")
+    void header(self, line) { self.headers.add(line) }
+
+    string curl(self) {
+        c = "curl -sSL --max-time " + string(self.timeout) + " -A " + self.q(self.agent)
+        for (h in self.headers) { c = c + " -H " + self.q(h) }
+        return c
+    }
+
+    // open a repository: a web address is cloned (once) into `folder`
+    // (default: a folder with the repository's name next to your program);
+    // a local folder is opened, and made a repository if it is not one yet
+    any repo(self, address, folder = "") {
+        if (__media_capture("command -v git") == "") {
+            log("[url] git is needed (macOS: xcode-select --install)")
+            return None
+        }
+        dir = folder
+        remote = __re_find(address, "^(https?|git|ssh|file)://|^[^/]+@[^/]+:") != ""
+        if (dir == "") {
+            if (remote) { dir = __re_replace(__re_replace(address, "/+$", ""), "^.*/|\\.git$", "") }
+            else { dir = address }
+        }
+        if (f.isdir(dir + "/.git")) {
+            return ZRepo(address, __re_replace(__media_capture("cd " + self.q(dir) + " && pwd -P"), "\\s+$", ""))
+        }
+        if (remote) {
+            log("[url] cloning ", address, " ...")
+            if (__media_run("git clone -q " + self.q(address) + " " + self.q(dir)) != 0) {
+                log("[url] could not clone ", address, " (wrong address, or private: gh auth login)")
+                log("[url] working locally in '", dir, "'; save() will push there once it exists")
+                f.mkdir(dir)
+                __media_run("git -C " + self.q(dir) + " init -q")
+                __media_run("git -C " + self.q(dir) + " remote add origin " + self.q(address) + " 2>/dev/null")
+            }
+        } else {
+            f.mkdir(dir)
+            __media_run("git -C " + self.q(dir) + " init -q")
+            log("[url] new repository: ", dir)
+        }
+        return ZRepo(address, __re_replace(__media_capture("cd " + self.q(dir) + " && pwd -P"), "\\s+$", ""))
+    }
+
+    // download something; returns where it was saved ("" if it failed)
+    //   request("https://site.com/veri.csv")              a file
+    //   request("https://site.com/veri.csv", "indir/")    into a folder
+    //   request("https://youtube.com/watch?v=...")        a video (yt-dlp)
+    //   request("https://huggingface.co/gpt2", "model/")  a whole model
+    //   request("https://github.com/kisi/proje")          a repository (clone)
+    //   request("youtube.com", "indir/", "lofi müzik")    SEARCH, download the first result
+    //   request("youtube:lofi müzik", "indir/")           the same, short
+    //   request(bulunan[2], "indir/")                     a result from url.search
+    string request(self, link, target = "", find = "") {
+        if (typeof(link) != "string") { return self.download(link, target) }
+        where = link
+        what = find
+        if (what == "" && __re_find(link, "^[A-Za-z][A-Za-z.-]*:[^/]") != "") {
+            where = __re_replace(link, ":.*$", "")
+            what = __re_replace(link, "^[^:]*:", "")
+        }
+        if (what != "") {
+            found = self.search(where, what, 1)
+            if (len(found) == 0) {
+                log("[url] nothing found for '", what, "' on ", where)
+                return ""
+            }
+            log("[url] found: ", found[0].title)
+            return self.download(found[0], target)
+        }
+        s = self.site(link)
+        if ((s == "youtube" || s == "soundcloud") && __re_find(link, "^https?://") != "") { return self.media(link, target) }
+        if (s == "huggingface" || s == "hf-datasets") {
+            path = __re_replace(__re_replace(link, "^.*huggingface\\.co/", ""), "[?#].*$|/+$", "")
+            if (__re_find(path, "/(resolve|blob|tree)/|^(api|spaces|docs|search|models$|datasets$)") == "") {
+                return self.hf(__re_replace(path, "^datasets/", ""), s == "hf-datasets", target)
+            }
+            link = replace(link, "/blob/", "/resolve/")
+        }
+        if (s == "github") {
+            if (__re_find(link, "github\\.com/[^/?#]+/[^/?#]+/?$") != "") {
+                return self.download(ZFound("github", "", link, __re_replace(__re_replace(link, "^.*github\\.com/|/+$", ""), "\\.git$", ""), ""), target)
+            }
+            if (__re_find(link, "github\\.com/.*/blob/") != "") {
+                link = replace(replace(link, "github.com/", "raw.githubusercontent.com/"), "/blob/", "/")
+            }
+        }
+        dest = target
+        name = __re_replace(__re_replace(link, "[?#].*$", ""), "^.*/", "")
+        if (name == "") { name = "index.html" }
+        if (dest == "") { dest = name }
+        if (f.isdir(dest) || __re_find(dest, "/$") != "") {
+            f.mkdir(dest)
+            dest = __re_replace(dest, "/+$", "") + "/" + name
+        }
+        parent = __re_replace(dest, "/[^/]*$", "")
+        if (parent != dest && parent != "") { f.mkdir(parent) }
+        if (__media_run(self.curl() + " -f -o " + self.q(dest) + " " + self.q(link)) != 0 || !f.exists(dest)) {
+            log("[url] download failed: ", link)
+            return ""
+        }
+        log("[url] downloaded ", link, " -> ", dest, " (", f.size(dest), " bytes)")
+        return dest
+    }
+
+    // which searchable site a link / name means ("" = an ordinary site)
+    string site(self, link) {
+        l = __lower(link)
+        if (__re_find(l, "youtube|youtu\\.be|^yt$") != "") { return "youtube" }
+        if (__re_find(l, "soundcloud|^sc$") != "") { return "soundcloud" }
+        if (__re_find(l, "huggingface|^hf") != "") {
+            if (__re_find(l, "dataset") != "") { return "hf-datasets" }
+            return "huggingface"
+        }
+        if (__re_find(l, "github|^gh$") != "") { return "github" }
+        if (__re_find(l, "wikipedia|^wiki") != "") { return "wikipedia" }
+        return ""
+    }
+
+    string field(self, o, key) { return string(__get(o, key, "")) }
+    any items(self, x) {
+        if (typeof(x) == "array") { return x }
+        return []
+    }
+
+    // search a site; returns a list of results (r.title, r.link, r.id, r.about)
+    //   url.search("youtube", "lofi")   url.search("huggingface", "turkish bert")
+    //   url.search("hf-datasets", "turkish")   url.search("github", "zig compiler")
+    //   url.search("tr.wikipedia.org", "İstanbul")   url.search("soundcloud", "piano")
+    any search(self, where, query, count = 5) {
+        s = self.site(where)
+        out = []
+        if (s == "youtube" || s == "soundcloud") {
+            y = self.ytdlp()
+            if (y == "") { return out }
+            pre = "ytsearch"
+            if (s == "soundcloud") { pre = "scsearch" }
+            j = __json_parse(__media_capture(y + " --flat-playlist -J --no-warnings " + self.q(pre + string(count) + ":" + query) + " 2>/dev/null"))
+            for (e in __get(j, "entries", [])) {
+                link = self.field(e, "url")
+                if (s == "youtube") { link = "https://www.youtube.com/watch?v=" + self.field(e, "id") }
+                about = self.field(e, "channel")
+                if (about == "") { about = self.field(e, "uploader") }
+                d = __get(e, "duration", 0)
+                if (d != 0) { about = about + " (" + string(int(d) / 60) + ":" + substr(string(100 + int(d) % 60), 1, 3) + ")" }
+                out.add(ZFound(s, self.field(e, "title"), link, self.field(e, "id"), about))
+            }
+            return out
+        }
+        if (s == "huggingface" || s == "hf-datasets") {
+            api = "https://huggingface.co/api/models"
+            page = "https://huggingface.co/"
+            if (s == "hf-datasets") {
+                api = "https://huggingface.co/api/datasets"
+                page = "https://huggingface.co/datasets/"
+            }
+            for (m in self.items(__json_parse(self.hfget(api + "?search=" + self.encode(query) + "&sort=downloads&limit=" + string(count))))) {
+                id = self.field(m, "id")
+                out.add(ZFound(s, id, page + id, id, self.field(m, "pipeline_tag") + " downloads: " + self.field(m, "downloads")))
+            }
+            return out
+        }
+        if (s == "github") {
+            j = self.json("https://api.github.com/search/repositories?q=" + self.encode(query) + "&per_page=" + string(count))
+            for (r in __get(j, "items", [])) {
+                out.add(ZFound(s, self.field(r, "full_name"), self.field(r, "html_url"), self.field(r, "full_name"), "stars: " + self.field(r, "stargazers_count") + " " + self.field(r, "description")))
+            }
+            return out
+        }
+        if (s == "wikipedia") {
+            host = self.lang + ".wikipedia.org"
+            if (__re_find(__lower(where), "^(https?://)?[a-z]+\\.wikipedia") != "") { host = __re_replace(__re_replace(__lower(where), "^https?://", ""), "/.*$", "") }
+            j = self.json("https://" + host + "/w/api.php?action=opensearch&format=json&limit=" + string(count) + "&search=" + self.encode(query))
+            if (typeof(j) != "array") { return out }
+            if (len(j) < 4) { return out }
+            i = 0
+            while (i < len(j[1])) {
+                out.add(ZFound(s, j[1][i], j[3][i], j[1][i], host))
+                i += 1
+            }
+            return out
+        }
+        log("[url] search works on: youtube, soundcloud, huggingface, hf-datasets, github, wikipedia (not ", where, ")")
+        return out
+    }
+
+    // print search results as a numbered list
+    void show(self, results) {
+        i = 0
+        for (r in results) {
+            log(" [", i, "] ", r.title, "  ", r.about)
+            log("      ", r.link)
+            i += 1
+        }
+        if (len(results) == 0) { log(" (no results)") }
+    }
+
+    // download one search result
+    string download(self, item, target = "") {
+        s = item.site
+        if (s == "youtube" || s == "soundcloud") { return self.media(item.link, target) }
+        if (s == "huggingface") { return self.hf(item.id, false, target) }
+        if (s == "hf-datasets") { return self.hf(item.id, true, target) }
+        if (s == "wikipedia") { return self.wikitext(item, target) }
+        if (s == "github") {
+            name = __re_replace(item.id, "^.*/", "")
+            dir = target
+            if (dir == "") { dir = name }
+            if (__re_find(dir, "/$") != "") { dir = dir + name }
+            r = self.repo("https://github.com/" + item.id + ".git", dir)
+            if (!f.isdir(dir + "/.git")) { return "" }
+            return dir
+        }
+        return self.request(item.link, target)
+    }
+
+    // search and download the first `count` results; returns their paths
+    any grab(self, where, query, target = "", count = 1) {
+        paths = []
+        for (r in self.search(where, query, count)) {
+            p = self.download(r, target)
+            if (p != "") { paths.add(p) }
+        }
+        return paths
+    }
+
+    // yt-dlp does YouTube / SoundCloud (and ~1800 other video sites); installed on first use
+    string ytdlp(self) {
+        if (__media_capture("command -v yt-dlp") != "") { return "yt-dlp" }
+        if (__media_run("python3 -m yt_dlp --version >/dev/null 2>&1") == 0) { return "python3 -m yt_dlp" }
+        log("[url] installing yt-dlp (needed for YouTube / SoundCloud) ...")
+        if (__media_capture("command -v brew") != "") {
+            if (__media_run("brew install -q yt-dlp >/dev/null 2>&1") == 0) { return "yt-dlp" }
+        }
+        __media_run("python3 -m pip install -q --user -U yt-dlp >/dev/null 2>&1 || python3 -m pip install -q --user -U --break-system-packages yt-dlp >/dev/null 2>&1")
+        if (__media_run("python3 -m yt_dlp --version >/dev/null 2>&1") == 0) { return "python3 -m yt_dlp" }
+        log("[url] could not install yt-dlp; try: brew install yt-dlp")
+        return ""
+    }
+
+    // download a video / song page. target: folder ("videolar/"), or a file name;
+    // a name ending in .mp3 .m4a .wav .flac .opus keeps only the sound.
+    // more: extra yt-dlp options. many = true downloads a whole playlist.
+    // Returns the saved file (with many: the saved files, one per line).
+    string media(self, link, target = "", more = "", many = false) {
+        y = self.ytdlp()
+        if (y == "") { return "" }
+        dir = "."
+        name = "%(title)s.%(ext)s"
+        ext = ""
+        if (target != "") {
+            if (f.isdir(target) || __re_find(target, "/$") != "") { dir = __re_replace(target, "/+$", "") }
+            else {
+                p = __re_replace(target, "/[^/]*$", "")
+                if (p != target) { dir = p }
+                name = __re_replace(target, "^.*/", "")
+                if (__re_find(name, "\\.[A-Za-z0-9]+$") != "") { ext = __lower(__re_replace(name, "^.*\\.", "")) }
+                name = __re_replace(name, "\\.[A-Za-z0-9]+$", "") + ".%(ext)s"
+            }
+        }
+        if (many) { name = "%(playlist_index)03d - " + name }
+        f.mkdir(dir)
+        extra = ""
+        if (__re_find(ext, "^(mp3|m4a|wav|flac|opus)$") != "") { extra = " -x --audio-format " + ext }
+        if (__re_find(ext, "^(mp4|mkv|webm)$") != "") { extra = " --merge-output-format " + ext }
+        if (many) { extra = extra + " --yes-playlist" } else { extra = extra + " --no-playlist" }
+        tmp = __zargv_env("TMPDIR", "/tmp") + "/zl-media-" + string(int(rand() * 1000000000))
+        log("[url] downloading ", link, " ...")
+        __media_run(y + " --no-warnings" + extra + more + " -P " + self.q(dir) + " -o " + self.q(name) + " --print-to-file after_move:filepath " + self.q(tmp) + " " + self.q(link))
+        got = ""
+        if (f.exists(tmp)) {
+            for (line in __re_split(f.read(tmp), "\n")) {
+                if (line != "" && f.exists(line)) {
+                    if (got != "") { got = got + "\n" }
+                    got = got + line
+                }
+            }
+            f.delete(tmp)
+        }
+        if (got == "") {
+            log("[url] download failed: ", link, "  (old yt-dlp? try: yt.update())")
+            return ""
+        }
+        if (many) { log("[url] downloaded ", len(__re_split(got, "\n")), " files -> ", dir) }
+        else { log("[url] downloaded -> ", got, " (", f.size(got), " bytes)") }
+        return got
+    }
+
+    string hfauth(self) {
+        t = __zargv_env("HF_TOKEN", "")
+        if (t == "") { return "" }
+        return " -H " + self.q("Authorization: Bearer " + t)
+    }
+
+    string hfget(self, link) { return __media_capture(self.curl() + self.hfauth() + " " + self.q(link)) }
+
+    // download a whole Hugging Face model / dataset (only files matching url.only, if set)
+    string hf(self, id, dataset = false, target = "") {
+        base = "https://huggingface.co/"
+        api = "https://huggingface.co/api/models/"
+        if (dataset) {
+            base = "https://huggingface.co/datasets/"
+            api = "https://huggingface.co/api/datasets/"
+        }
+        files = __get(__json_parse(self.hfget(api + id)), "siblings", [])
+        if (len(files) == 0) {
+            log("[url] not found on Hugging Face: ", id, " (private? set HF_TOKEN)")
+            return ""
+        }
+        name = __re_replace(id, "^.*/", "")
+        dir = target
+        if (dir == "") { dir = name }
+        if (__re_find(dir, "/$") != "") { dir = dir + name }
+        n = 0
+        for (sib in files) {
+            file = self.field(sib, "rfilename")
+            if (self.only == "" || __re_find(file, self.only) != "") {
+                dest = dir + "/" + file
+                f.mkdir(__re_replace(dest, "/[^/]*$", ""))
+                log("[url]   ", id, "/", file)
+                if (__media_run(self.curl() + self.hfauth() + " -f -o " + self.q(dest) + " " + self.q(base + id + "/resolve/main/" + replace(file, " ", "%20"))) == 0) { n += 1 }
+            }
+        }
+        log("[url] downloaded ", n, " files of ", id, " -> ", dir)
+        return dir
+    }
+
+    // save a Wikipedia article as plain text (good training data for zai)
+    string wikitext(self, item, target = "") {
+        host = __re_replace(__re_replace(item.link, "^https?://", ""), "/.*$", "")
+        j = self.json("https://" + host + "/w/api.php?action=query&format=json&formatversion=2&prop=extracts&explaintext=1&redirects=1&titles=" + self.encode(item.title))
+        pages = __get(__get(j, "query", ""), "pages", [])
+        if (len(pages) == 0) {
+            log("[url] could not read ", item.link)
+            return ""
+        }
+        name = __re_replace(item.title, "[/\\\\:]", "-") + ".txt"
+        dest = target
+        if (dest == "") { dest = name }
+        if (f.isdir(dest) || __re_find(dest, "/$") != "") { dest = __re_replace(dest, "/+$", "") + "/" + name }
+        parent = __re_replace(dest, "/[^/]*$", "")
+        if (parent != dest && parent != "") { f.mkdir(parent) }
+        f.write(dest, self.field(pages[0], "extract"))
+        log("[url] saved ", item.title, " -> ", dest)
+        return dest
+    }
+
+    // read a web page / API answer as text
+    string get(self, link) { return __media_capture(self.curl() + " " + self.q(link)) }
+
+    // read JSON and turn it into ZL values (lists, objects: x.key or x["key"])
+    any json(self, link) { return __json_parse(self.get(link)) }
+
+    // send data: text as it is, anything else as JSON
+    string send(self, method, link, data = "") {
+        if (typeof(data) == "string" && data == "") { return __media_capture(self.curl() + " -X " + method + " " + self.q(link)) }
+        body = data
+        kind = "text/plain"
+        if (typeof(data) != "string") {
+            body = __json_text(data)
+            kind = "application/json"
+        }
+        tmp = __zargv_env("TMPDIR", "/tmp") + "/zl-url-" + string(int(rand() * 1000000000))
+        f.write(tmp, body)
+        out = __media_capture(self.curl() + " -X " + method + " -H " + self.q("Content-Type: " + kind) + " --data-binary @" + self.q(tmp) + " " + self.q(link))
+        f.delete(tmp)
+        return out
+    }
+    string post(self, link, data) { return self.send("POST", link, data) }
+    string put(self, link, data) { return self.send("PUT", link, data) }
+    string patch(self, link, data) { return self.send("PATCH", link, data) }
+    string delete(self, link) { return self.send("DELETE", link) }
+
+    // send a file like a web form does (field name "file" by default)
+    string upload(self, link, path, name = "file") {
+        if (!f.exists(path)) {
+            log("[url] no such file: ", path)
+            return ""
+        }
+        return __media_capture(self.curl() + " -F " + self.q(name + "=@" + path) + " " + self.q(link))
+    }
+
+    // HTTP status code of a link (200 = ok, 404 = not found, 0 = no answer)
+    int status(self, link) {
+        c = __re_replace(__media_capture(self.curl() + " -o /dev/null -w " + self.q("%" + "{http_code}") + " " + self.q(link) + " 2>/dev/null"), "[^0-9]", "")
+        if (c == "") { return 0 }
+        return int(c)
+    }
+    bool exists(self, link) {
+        c = self.status(link)
+        return c >= 200 && c < 400
+    }
+
+    // download many links into one folder; returns the saved paths
+    any request_all(self, links, folder = "indirilenler/") {
+        paths = []
+        for (l in links) {
+            p = self.request(l, folder)
+            if (p != "") { paths.add(p) }
+        }
+        return paths
+    }
+
+    // open a link in the browser
+    void open(self, link) { __media_run("open " + self.q(link) + " 2>/dev/null || xdg-open " + self.q(link) + " >/dev/null 2>&1") }
+
+    // ZL value -> JSON text, JSON text -> ZL value
+    string to_json(self, value) { return __json_text(value) }
+    any from_json(self, text) { return __json_parse(text) }
+
+    // make text safe inside a web address
+    string encode(self, text) {
+        out = ""
+        for (c in text) {
+            if (__re_find(c, "^[A-Za-z0-9_.~-]$") != "") { out = out + c }
+            else {
+                for (b in bytes(c)) {
+                    h = "0123456789ABCDEF"
+                    out = out + "%" + h[b / 16] + h[b % 16]
+                }
+            }
+        }
+        return out
+    }
+
+    bool online(self) {
+        return __media_run("curl -s -o /dev/null --max-time 5 https://www.google.com") == 0
+    }
+}
+
+// short forms: repo(...) and request(...)
+any repo(address, folder = "") { return url.repo(address, folder) }
+any request(link, target = "", find = "") { return url.request(link, target, find) }

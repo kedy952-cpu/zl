@@ -1,0 +1,6 @@
+#import{
+    example
+}
+
+car(renk="mavi")
+car.abc()
