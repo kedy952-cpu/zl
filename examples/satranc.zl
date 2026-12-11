@@ -4,6 +4,10 @@
 // ZL Satranç — chess.com tarzı, bota karşı.
 // Taşı sürükleyip bırak ya da önce taşa sonra kareye tıkla.
 // Sağdaki panel: hamle listesi, geri al, tahtayı çevir, ipucu, teslim ol, yeni oyun.
+//
+// Taş resimleri ilk açılışta internetten indirilir (~/.zl/images): Wikimedia Commons'taki
+// "cburnett" seti (Colin M.L. Burnett, CC BY-SA 3.0 / GPL), olmazsa chessboard.js'in kopyası.
+// İnternet yoksa taşlar eskisi gibi çizgiyle çizilir.
 
 S = 70
 PAD = 16
@@ -19,6 +23,49 @@ LB = PH - 160
 ACIK = "#ebecd0"
 KOYU = "#779556"
 ANIM = 0.18
+
+// ---------- taş resimleri (internetten) ----------
+// Wikimedia dosya klasörleri (adın md5'inin ilk harfleri)
+WIKI = [["k", "l", "4/42"], ["k", "d", "f/f0"], ["q", "l", "1/15"], ["q", "d", "4/47"], ["r", "l", "7/72"], ["r", "d", "f/ff"],
+        ["b", "l", "b/b1"], ["b", "d", "9/98"], ["n", "l", "7/70"], ["n", "d", "e/ef"], ["p", "l", "4/45"], ["p", "d", "c/c7"]]
+HARF = " pnbrqk"
+RESIM = ["", "", "", "", "", "", "", "", "", "", "", "", ""]
+GORSEL = true
+
+int resimNo(int p) {
+    int t = abs(p) - 1
+    if (p < 0) { return 6 + t }
+    return t
+}
+string tasResmi(int p) { return RESIM[resimNo(p)] }
+
+// resimleri indir (bir kere, sonra ~/.zl/images'den); hepsi geldiyse true
+bool taslariHazirla() {
+    bool tamam = true
+    for (w in WIKI) {
+        int t = HARF.find(w[0])
+        int p = t
+        if (w[1] == "d") { p = -t }
+        renk = "w"
+        if (p < 0) { renk = "b" }
+        dosya = "Chess_" + w[0] + w[1] + "t45.svg"
+        yol = ""
+        for (boy in ["240", "250", "120"]) {
+            if (yol == "") {
+                y = zgraphics.fetch("https://upload.wikimedia.org/wikipedia/commons/thumb/" + w[2] + "/" + dosya + "/" + boy + "px-" + dosya + ".png", "zl_satranc_" + renk + w[0] + boy + ".png")
+                if (y != "" && zgraphics.image_size(y)[0] > 0) { yol = y }
+            }
+        }
+        if (yol == "") {
+            y = zgraphics.fetch("https://raw.githubusercontent.com/oakmac/chessboardjs/master/website/img/chesspieces/wikipedia/" + renk + w[0].upper("en") + ".png", "zl_satranc_" + renk + w[0] + "80.png")
+            if (y != "" && zgraphics.image_size(y)[0] > 0) { yol = y }
+        }
+        if (yol == "") { tamam = false }
+        RESIM[resimNo(p)] = yol
+    }
+    if (!tamam) { log("Taş resimleri indirilemedi (internet yok?), çizgi taşlar kullanılıyor.") }
+    return tamam
+}
 
 module Oyun {
     __construct__(self) {
@@ -51,6 +98,7 @@ module Oyun {
         self.eval = 0
         self.mx = 0.0
         self.my = 0.0
+        self.kosu = []
     }
 }
 
@@ -131,6 +179,10 @@ egri(AT, 77, 46, 79, 60, 73, 70)
 
 void tasCiz(cv, int p, x, y, boy) {
     if (p == 0) { return }
+    if (GORSEL) {
+        cv.image(tasResmi(p), x, y, boy, boy)
+        return
+    }
     dolgu = "#f9f9f9"
     hat = "#3d3a37"
     ic = "#3d3a37"
@@ -307,8 +359,8 @@ void ok(int f, int t, renk) {
     gen = S * 0.22
     bx = x2 - ux * bas
     by = y2 - uy * bas
-    tahtaC.line(x1 + ux * S * 0.25, y1 + uy * S * 0.25, bx, by, renk, S * 0.17)
-    tahtaC.polygon([x2, y2, bx - uy * gen, by + ux * gen, bx + uy * gen, by - ux * gen], renk)
+    katC.line(x1 + ux * S * 0.25, y1 + uy * S * 0.25, bx, by, renk, S * 0.17)
+    katC.polygon([x2, y2, bx - uy * gen, by + ux * gen, bx + uy * gen, by - ux * gen], renk)
 }
 
 void ciz() {
@@ -348,7 +400,7 @@ void ciz() {
         }
         if (c == 0) { tahtaC.write(satir[r], x + 4, y + 3, yazi, S * 0.17, true) }
         if (r == 7) { tahtaC.write(sutun[c], x + S - 4, y + S - S * 0.26, yazi, S * 0.17, true, "right") }
-        bool gizli = i == oyun.surukle || (oyun.anim && i == oyun.anim_t)
+        bool gizli = GORSEL || i == oyun.surukle || (oyun.anim && i == oyun.anim_t)
         if (!gizli) { tasCiz(tahtaC, b[i], x, y, S) }
         if (oyun.hedef.count(i) > 0) {
             if (b[i] != 0) {
@@ -358,8 +410,7 @@ void ciz() {
             }
         }
     }
-    if (oyun.ipucu >= 0) { ok(oyun.ipucu % 64, (oyun.ipucu / 64) % 64, "#ffaa00d0") }
-    // kayan taş
+    // kayan taş (çizgi taşlar)
     if (oyun.anim) {
         float t = (__media_now() - oyun.anim_t0) / ANIM
         if (t > 1.0) { t = 1.0 }
@@ -370,16 +421,112 @@ void ciz() {
         y = (e1 / 8 + (e2 / 8 - e1 / 8) * a) * S
         tasCiz(tahtaC, oyun.anim_p, x, y, S)
     }
-    // sürüklenen taş fareyi izler
-    if (oyun.surukle >= 0) {
+    // sürüklenen taş fareyi izler (çizgi taşlar; resimlerde widget kendisi gider)
+    if (oyun.surukle >= 0 && !GORSEL) {
         tasCiz(tahtaC, b[oyun.surukle], oyun.mx - BX - S / 2, oyun.my - BY - S / 2, S)
     }
+    katCiz()
+}
+
+// taşların üstündeki katman: ipucu oku, terfi seçici, oyun sonu kartı
+void katCiz() {
+    katC.clear()
+    if (oyun.ipucu >= 0) { ok(oyun.ipucu % 64, (oyun.ipucu / 64) % 64, "#ffaa00d0") }
     terfiCiz()
     if (oyun.kart) {
-        tahtaC.rect(S * 4 - 154, S * 4 - 96, 308, 176, "#00000060", 14)
-        tahtaC.rect(S * 4 - 150, S * 4 - 100, 300, 170, "#262421", 12)
-        tahtaC.write(oyun.baslik, S * 4, S * 4 - 82, "#ffffff", 26, true, "center")
-        tahtaC.write(oyun.altyazi, S * 4, S * 4 - 42, "#bababa", 15, false, "center")
+        katC.rect(S * 4 - 154, S * 4 - 96, 308, 176, "#00000060", 14)
+        katC.rect(S * 4 - 150, S * 4 - 100, 300, 170, "#262421", 12)
+        katC.write(oyun.baslik, S * 4, S * 4 - 82, "#ffffff", 26, true, "center")
+        katC.write(oyun.altyazi, S * 4, S * 4 - 42, "#bababa", 15, false, "center")
+    }
+}
+
+// ---------- taş widget'ları (zgraphics.image) ----------
+
+parca = []
+for (int i = 0; i < 64; i++) { parca.add(None) }
+
+array kareYeri(int i) {
+    int e = ekran(i)
+    return [BX + (e % 8) * S, BY + (e / 8) * S]
+}
+
+any yeniParca(int p, int i) {
+    n = zgraphics.image_size(tasResmi(p))
+    k = S / float(n[0])
+    return zgraphics.image(tasResmi(p), kareYeri(i), [k, k], 1)
+}
+
+// bütün taşları tahtaya göre baştan kur
+void parcalariKur() {
+    if (!GORSEL) { return }
+    b = oyun.tahta
+    oyun.kosu = []
+    for (int i = 0; i < 64; i++) {
+        if (parca[i] != None) {
+            parca[i].destroy()
+            parca[i] = None
+        }
+        if (b[i] != 0) { parca[i] = yeniParca(b[i], i) }
+    }
+}
+
+void hareket(w, int t, bool kay) {
+    if (kay) { oyun.kosu.add(zgraphics.move_to(w, kareYeri(t), zgraphics.tween(ANIM, "quad", "out"))) }
+    else { zgraphics.move_to(w, kareYeri(t)) }
+}
+
+bool animasyonVar() {
+    for (r in oyun.kosu) {
+        if (!r.done()) { return true }
+    }
+    oyun.kosu = []
+    return false
+}
+
+// hamleyi widget'lara uygula (önceki = hamleden önceki tahta)
+void parcaOyna(ints once, int m, bool kay) {
+    int f = m % 64
+    int t = (m / 64) % 64
+    int p = once[f]
+    if (parca[t] != None) {
+        parca[t].destroy()
+        parca[t] = None
+    }
+    if (abs(p) == 1 && t == once[68]) {
+        int g = t + 8 * sgn(p)
+        if (parca[g] != None) {
+            parca[g].destroy()
+            parca[g] = None
+        }
+    }
+    w = parca[f]
+    parca[f] = None
+    parca[t] = w
+    if (w != None) {
+        w.zindex(1)
+        hareket(w, t, kay)
+        if (m / 4096 > 0) { w.source(tasResmi((m / 4096) * sgn(p))) }
+    }
+    if (abs(p) == 6 && (t - f == 2 || f - t == 2)) {
+        int rf = t - 2
+        int rt = t + 1
+        if (t - f == 2) {
+            rf = t + 1
+            rt = t - 1
+        }
+        rw = parca[rf]
+        parca[rf] = None
+        parca[rt] = rw
+        if (rw != None) { hareket(rw, rt, kay) }
+    }
+    // güvenlik: tahtayla uyuşmayan bir şey varsa baştan kur
+    b = oyun.tahta
+    for (int i = 0; i < 64; i++) {
+        if ((parca[i] == None) != (b[i] == 0)) {
+            parcalariKur()
+            return
+        }
     }
 }
 
@@ -390,13 +537,13 @@ void terfiCiz() {
     int r = e / 8
     int yon = 1
     if (r == 7) { yon = -1 }
-    tahtaC.rect(0, 0, S * 8, S * 8, "#00000060")
+    katC.rect(0, 0, S * 8, S * 8, "#00000060")
     taslar = [5, 2, 4, 3]
     for (int k = 0; k < 4; k++) {
         y = (r + k * yon) * S
-        tahtaC.rect(c * S, y, S, S, "#ffffff")
-        tahtaC.circle(c * S + S / 2, y + S / 2, S * 0.46, "#e6e6e6")
-        tasCiz(tahtaC, taslar[k] * oyun.renk, c * S, y, S)
+        katC.rect(c * S, y, S, S, "#ffffff")
+        katC.circle(c * S + S / 2, y + S / 2, S * 0.46, "#e6e6e6")
+        tasCiz(katC, taslar[k] * oyun.renk, c * S, y, S)
     }
 }
 
@@ -580,16 +727,18 @@ void oynat(int m, bool kay) {
     int t = (m / 64) % 64
     bool alma = b[t] != 0 || (abs(b[f]) == 1 && t == b[68])
     s = san(b, m)
+    once = copy(b)
     oyun.gecmis.add(copy(b))
     oyun.kodlar.add(m)
     oyun.hamleler.add(s)
-    oyun.anim = kay
+    oyun.anim = kay && !GORSEL
     oyun.anim_p = b[f]
     if (m / 4096 > 0) { oyun.anim_p = (m / 4096) * sgn(b[f]) }
     oyun.anim_f = f
     oyun.anim_t = t
     oyun.anim_t0 = __media_now()
     oyna(b, m)
+    if (GORSEL) { parcaOyna(once, m, kay) }
     oyun.son = [f, t]
     oyun.secili = -1
     oyun.hedef = []
@@ -619,6 +768,10 @@ bool hamleYap(int f, int t, bool kay) {
     }
     if (kac == 0) { return false }
     if (kac > 1) {
+        if (GORSEL && parca[f] != None) {
+            parca[f].zindex(1)
+            zgraphics.move_to(parca[f], kareYeri(f))
+        }
         oyun.tf = f
         oyun.tt = t
         oyun.secili = -1
@@ -683,7 +836,7 @@ void basildi() {
         terfiSec(sq)
         return
     }
-    if (oyun.bitti || oyun.anim || oyun.botsira || b[69] != oyun.renk) { return }
+    if (oyun.bitti || oyun.anim || animasyonVar() || oyun.botsira || b[69] != oyun.renk) { return }
     if (oyun.secili >= 0 && oyun.hedef.count(sq) > 0) {
         hamleYap(oyun.secili, sq, true)
         return
@@ -692,6 +845,7 @@ void basildi() {
         oyun.ilkSecim = sq != oyun.secili
         sec(sq)
         oyun.surukle = sq
+        if (GORSEL && parca[sq] != None) { parca[sq].zindex(1.5) }
     } else {
         oyun.secili = -1
         oyun.hedef = []
@@ -707,6 +861,11 @@ void birakildi() {
     if (sq >= 0 && sq != f0 && oyun.hedef.count(sq) > 0) {
         hamleYap(f0, sq, false)
         return
+    }
+    // geçersiz yer: taş yerine geri kayar
+    if (GORSEL && parca[f0] != None) {
+        parca[f0].zindex(1)
+        zgraphics.move_to(parca[f0], kareYeri(f0), zgraphics.tween(0.12, "quad", "out"))
     }
     if (sq == f0 && !oyun.ilkSecim) {
         oyun.secili = -1
@@ -738,6 +897,7 @@ void yeniOyun() {
     oyun.botsira = oyun.renk == -1
     kartBtn.hide()
     ses("Pop")
+    parcalariKur()
     hepsiniCiz()
 }
 
@@ -771,11 +931,13 @@ void geriAl() {
     kartBtn.hide()
     oyun.botsira = oyun.tahta[69] != oyun.renk
     degerlendir()
+    parcalariKur()
     hepsiniCiz()
 }
 
 void cevir() {
     oyun.cevir = !oyun.cevir
+    parcalariKur()
     hepsiniCiz()
 }
 
@@ -783,7 +945,7 @@ void ipucu() {
     b = oyun.tahta
     if (oyun.bitti || oyun.botsira || b[69] != oyun.renk) { return }
     oyun.ipucu = enIyi(b, derinlik())
-    ciz()
+    katCiz()
 }
 
 void teslim() {
@@ -815,12 +977,15 @@ void dugme(d, ana) {
 // ---------- pencere ----------
 
 oyun = Oyun()
+GORSEL = taslariHazirla()
 app = zgraphics.App(PX + PW + PAD, PAD + PH + PAD, "ZL Satranç")
 app.theme("dark", "green")
 app.bg("#302e2b")
 ustC = app.canvas(BX, PAD, S * 8, BAR)
 evalC = app.canvas(PAD, BY, EVW, S * 8)
 tahtaC = app.canvas(BX, BY, S * 8, S * 8)
+katC = app.canvas(BX, BY, S * 8, S * 8)       // taşların üstündeki katman, fareyi de bu alır
+katC.zindex(2)
 altC = app.canvas(BX, BY + S * 8 + 6, S * 8, BAR)
 panelC = app.canvas(PX, PAD, PW, PH)
 
@@ -836,8 +1001,10 @@ dugme(app.button("Yeni oyun", PX + 16, PAD + LB + 92, yeniOyun, PW - 32 - 110, 4
 dugme(app.button("Teslim ol", PX + PW - 16 - 102, PAD + LB + 92, teslim, 102, 44), false)
 kartBtn = app.button("Yeni oyun", BX + S * 4 - 110, BY + S * 4 + 10, yeniOyun, 220, 46)
 dugme(kartBtn, true)
+kartBtn.zindex(3)
 kartBtn.hide()
 
+parcalariKur()
 hepsiniCiz()
 
 float sonx = 0.0
@@ -846,17 +1013,23 @@ while (app.update()) {
     fare = app.mouse()
     oyun.mx = fare[0]
     oyun.my = fare[1]
-    bool bas = tahtaC.pressed()
-    tahtaC.clicked()
+    bool bas = katC.pressed()
+    katC.clicked()
     if (bas && !oyun.basili) { basildi() }
     elif (!bas && oyun.basili) { birakildi() }
-    elif (bas && oyun.surukle >= 0 && (oyun.mx != sonx || oyun.my != sony)) { ciz() }
+    elif (bas && oyun.surukle >= 0 && (oyun.mx != sonx || oyun.my != sony)) {
+        if (GORSEL) {
+            if (parca[oyun.surukle] != None) { parca[oyun.surukle].move(oyun.mx - S / 2, oyun.my - S / 2) }
+            if (mouseKare() != oyun.surukle) { ciz() }
+        } else { ciz() }
+    }
     oyun.basili = bas
     sonx = oyun.mx
     sony = oyun.my
     if (oyun.anim) {
         if (__media_now() - oyun.anim_t0 >= ANIM) { oyun.anim = false }
         ciz()
+    } elif (animasyonVar()) {
     } elif (oyun.botsira) {
         hepsiniCiz()
         app.update()

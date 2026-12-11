@@ -3752,6 +3752,18 @@ module ZWidget {
         if (align == "right") { a = 2 }
         __ui_draw(self.app, self.id, "text", clr, string(t), x, y, size, b, a)
     }
+    // draw a picture inside a canvas: w / h = 0 keeps the natural size
+    void image(self, path, x, y, w = 0, h = 0, opacity = 1) { __ui_draw(self.app, self.id, "image", "#000000", zgraphics.fetch(path), x, y, w, h, opacity) }
+    // image widgets: change the picture, size by factors, layer, transparency
+    void source(self, path) { __ui_set(self.app, self.id, "text", zgraphics.fetch(path)) }
+    void scale(self, sx, sy = None) {
+        if (sy == None) { sy = sx }
+        n = __ui_image_size(__ui_get(self.app, self.id, "text"))
+        __ui_set(self.app, self.id, "width", n[0] * sx)
+        __ui_set(self.app, self.id, "height", n[1] * sy)
+    }
+    void zindex(self, z) { __ui_set(self.app, self.id, "z", z) }
+    void opacity(self, o) { __ui_set(self.app, self.id, "opacity", o) }
     any click_pos(self) { return [__ui_get(self.app, self.id, "click_x"), __ui_get(self.app, self.id, "click_y")] }
 }
 
@@ -3859,6 +3871,7 @@ module ZApp {
         self.width = width
         self.height = height
         self.h = __ui_open(width, height, title)
+        zgraphics.current = self
     }
 
     any add(self, kind, x, y, w, h, text, command) {
@@ -3907,6 +3920,12 @@ module ZApp {
     }
     any frame(self, x, y, w, h) { return self.add("frame", x, y, w, h, "", None) }
     any canvas(self, x, y, w, h, command = None) { return self.add("canvas", x, y, w, h, "", command) }
+    // a picture (png; jpg/gif/webp... converted with sips or ffmpeg); w / h = 0 keep the natural size
+    any image(self, path, x, y, w = 0, h = 0, z = 0) {
+        im = self.add("image", x, y, w, h, zgraphics.fetch(path), None)
+        __ui_set(self.h, im.id, "z", z)
+        return im
+    }
 
     void theme(self, mode, accent = "") { __ui_theme(self.h, mode, accent) }
     void bg(self, c) { __ui_theme(self.h, "", "", c) }
@@ -3924,11 +3943,66 @@ module ZApp {
 module zgraphics {
     __construct__(self) {
         self.ready = true
+        self.current = None
         self.active = []
         self.cell_w = 32.0
         self.cell_h = 32.0
         self.grid_x = 0.0
         self.grid_y = 0.0
+    }
+
+    // ---- images ----
+    //   img = zgraphics.image("kedi.png", [100, 50])               natural size at a position
+    //   img = zgraphics.image("kedi.png", zgraphics.grid(2, 1), [0.5, 0.5], 3)   grid cell, half size, layer 3
+    //   img = zgraphics.image("https://.../a.png", [0, 0], 2)       downloaded once to ~/.zl/images
+    // scaling: a number or [x, y] factors.  zoffset: layer (higher is drawn on top).
+    // The result is a widget: move_to, move, hide, show, source, scale, zindex, opacity, destroy.
+    any image(self, path, where = None, scaling = 1, zoffset = 0) {
+        if (self.current == None) {
+            log("[zgraphics] open a window first: app = zgraphics.App(...)")
+            return None
+        }
+        local = self.fetch(path)
+        p = [0.0, 0.0]
+        if (where != None) { p = self.target(where) }
+        n = __ui_image_size(local)
+        float sx = 1.0
+        float sy = 1.0
+        if (typeof(scaling) == "array") {
+            sx = float(scaling[0])
+            sy = float(scaling[1])
+        } else {
+            sx = float(scaling)
+            sy = float(scaling)
+        }
+        w = 0.0
+        h = 0.0
+        if (n[0] > 0) {
+            w = n[0] * sx
+            h = n[1] * sy
+        }
+        return self.current.image(local, p[0], p[1], w, h, zoffset)
+    }
+
+    // size of a picture in pixels: [w, h]  ([0, 0] if it cannot be read)
+    array image_size(self, path) { return __ui_image_size(self.fetch(path)) }
+
+    string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
+
+    // a web address is downloaded once into ~/.zl/images and its local path returned ("" if it fails);
+    // anything else is returned as it is
+    string fetch(self, link, name = "") {
+        if (!__re_test(string(link), "^https?://")) { return link }
+        dir = __media_capture("printf %s \"$HOME\"") + "/.zl/images"
+        f.mkdir(dir)
+        n = name
+        if (n == "") { n = __re_replace(__re_replace(link, "^https?://", ""), "[^A-Za-z0-9._-]", "_") }
+        local = dir + "/" + n
+        if (f.exists(local) && f.size(local) > 0) { return local }
+        __media_run("curl -sfL --max-time 30 -A 'ZL-zgraphics/1.0 (https://github.com/kedy952-cpu/zl)' -o " + self.q(local + ".part") + " " + self.q(link))
+        if (!f.exists(local + ".part")) { return "" }
+        f.move(local + ".part", local)
+        return local
     }
 
     // Roblox TweenInfo.new(time, EasingStyle, EasingDirection, RepeatCount, Reverses, DelayTime)
@@ -4819,8 +4893,12 @@ module yt {
 //    disk.drives()                      // physical disks (diskutil / lsblk)
 //    disk.sector("/dev/disk0", 0)       // raw bytes of one sector (read only, needs sudo)
 //
+//    disk.create_mainfolder("Projeler")    // a main folder like Desktop / Downloads
+//    disk.createfolder("fotolar", "Projeler")  // a folder inside a folder
+//    disk.create("Projeler/notlar.txt", "merhaba")   // a new file (with text)
+//    disk.read("Projeler/notlar.txt")      // text of a file, or the names in a folder
+//
 //  Works on macOS and Linux (df, du, find; diskutil on Mac, lsblk on Linux).
-//  Nothing here writes to a disk: use f.* for files.
 // =====================================================================
 
 module DiskVolume {
@@ -5042,6 +5120,104 @@ module disk {
         }
         if (len(result) == 0) { log("[disk] could not read ", device, " (needs sudo, and the right device name)") }
         return result
+    }
+
+    // ---- making and reading things ----
+
+    // mkdir -p without stopping the program when it is not allowed
+    bool mkdir(self, p) { return __media_run("mkdir -p " + self.q(p) + " 2>/dev/null") == 0 }
+
+    // where main folders live: the root of the chosen disk, otherwise your home folder
+    // (where Desktop, Downloads, Documents ... are)
+    string mainbase(self) {
+        if (self.current != "") { return self.current }
+        return self.home()
+    }
+
+    // a main folder, like Desktop or Downloads; returns its full path
+    //   disk.create_mainfolder("Projeler")   ->  /Users/you/Projeler   (or /Volumes/USB/Projeler after disk.drive("USB"))
+    string create_mainfolder(self, name) {
+        base = self.mainbase()
+        p = base + "/" + name
+        if (__re_test(base, "/$")) { p = base + name }
+        if (f.isdir(p)) { return p }
+        self.mkdir(p)
+        if (!f.isdir(p)) {
+            log("[disk] could not create ", p, " (no permission? try a folder in your home)")
+            return ""
+        }
+        return p
+    }
+
+    // the main folders: Desktop, Downloads, ... and the ones you made
+    array mainfolders(self) {
+        result = []
+        for (p in f.folders(self.mainbase())) {
+            if (!__re_test(p, "/\\.[^/]*$") && !__re_test(p, "/(Library|snap)$")) { result.add(p) }
+        }
+        return result
+    }
+
+    // full path of a main folder by name: "Desktop" / "Masaüstü", "Downloads" / "İndirilenler", ...
+    string mainfolder(self, name) {
+        n = string(name).lower()
+        h = self.home()
+        if (n == "desktop" || n == "masaüstü" || n == "masaustu") { return h + "/Desktop" }
+        if (n == "downloads" || n == "indirilenler" || n == "i̇ndirilenler") { return h + "/Downloads" }
+        if (n == "documents" || n == "belgeler") { return h + "/Documents" }
+        if (n == "pictures" || n == "resimler") { return h + "/Pictures" }
+        if (n == "music" || n == "müzik" || n == "muzik") { return h + "/Music" }
+        if (n == "movies" || n == "videos" || n == "videolar" || n == "filmler") {
+            if (f.isdir(h + "/Movies")) { return h + "/Movies" }
+            return h + "/Videos"
+        }
+        if (n == "home" || n == "ev") { return h }
+        p = self.mainbase() + "/" + name
+        if (f.isdir(p)) { return p }
+        log("[disk] no main folder called '", name, "'")
+        return ""
+    }
+
+    // a folder inside a folder (made with its parents); returns its full path
+    //   disk.createfolder("fotolar")              in the chosen disk / current folder
+    //   disk.createfolder("2025", "~/Desktop/fotolar")
+    string createfolder(self, name, where = "") {
+        base = self.path(where)
+        p = base + "/" + name
+        if (__re_test(base, "/$")) { p = base + name }
+        self.mkdir(p)
+        if (!f.isdir(p)) {
+            log("[disk] could not create ", p)
+            return ""
+        }
+        return p
+    }
+
+    // a new file (its folders are made too); returns its full path
+    //   disk.create("notlar.txt")   disk.create("~/Desktop/a.txt", "first line")
+    string create(self, name, text = "") {
+        p = self.path(name)
+        if (f.exists(p)) {
+            log("[disk] already exists: ", p)
+            return p
+        }
+        dir = __re_replace(p, "/[^/]*$", "")
+        if (dir != p && dir != "" && !f.isdir(dir)) { self.mkdir(dir) }
+        if (__media_run("touch " + self.q(p) + " 2>/dev/null") != 0) {
+            log("[disk] could not create ", p, " (no permission?)")
+            return ""
+        }
+        f.write(p, string(text))
+        return p
+    }
+
+    // a file -> its text;  a folder -> the names inside it
+    any read(self, where) {
+        p = self.path(where)
+        if (f.isdir(p)) { return f.list(p) }
+        if (f.exists(p)) { return f.read(p) }
+        log("[disk] not found: ", p)
+        return ""
     }
 
     // open a folder in Finder / the file manager

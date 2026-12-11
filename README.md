@@ -78,7 +78,7 @@ Tip: give types to hot code — `float mesafe(float x, float y) { ... }` — str
 - C / C++: `#import { c:sqlite3 }` links a library (pkg-config when available), `#import { cpp:helper.cpp }` compiles your own C/C++ file into the program. Call `extern "C"` functions inside `unsafe { }` with `native.name(...)`: up to six arguments, ints, text (as `const char*`) and ints/floats arrays (as pointers); the result is an int.
 
 ## Built-in library: disk (hard disks, volumes, folders)
-`#import { disk }` — works on macOS and Linux (uses `df`, `du`, `find`; `diskutil` on Mac, `lsblk` on Linux). Paths may start with `~/`. Nothing here writes to a disk; use `f.*` for files.
+`#import { disk }` — works on macOS and Linux (uses `df`, `du`, `find`; `diskutil` on Mac, `lsblk` on Linux). Paths may start with `~/`.
 
 ```zl
 #import { disk }
@@ -102,6 +102,13 @@ log(disk.drives())                        // physical disks and partitions
 log(disk.details("disk0"))                // diskutil info / lsblk details
 b = disk.sector("/dev/disk0", 0)          // raw bytes of one sector, READ ONLY, run with sudo
 disk.open("~/Desktop")                    // open in Finder / file manager
+
+disk.create_mainfolder("Projects")        // a main folder like Desktop / Downloads (home, or the chosen disk's root)
+disk.mainfolder("Downloads")              // full path of a main folder ("İndirilenler", "Masaüstü" work too)
+disk.mainfolders()                        // the main folders
+disk.createfolder("photos/2025", "~/Projects")   // a folder inside a folder (parents are made)
+disk.create("~/Projects/notes.txt", "hello")     // a new file, with optional text
+disk.read("~/Projects/notes.txt")         // text of a file; for a folder, the names inside it
 ```
 After `disk.drive(...)`, relative paths (`disk.find("photos", "*.jpg")`, `disk.usage("")`) are inside the chosen disk. See `examples/disk_ornek.zl`.
 
@@ -228,7 +235,23 @@ app.run()
 - Tweens advance inside `app.update()` / `app.run()`; in your own loop just call `app.update()`. Also: `zgraphics.pos(obj)` → `[x, y]`, `zgraphics.ease(style, direction, t)`.
 See `examples/tween_ornek.zl`.
 
-Full game example: `examples/satranc.zl` — chess.com-style chess against a bot (drag and drop, sliding pieces, move list, eval bar, captured pieces, promotion picker, undo, flip, hint, resign).
+### Images: zgraphics.image
+`zgraphics.image(path, where, scaling, zoffset)` shows a picture in the last opened window and returns it as a widget (so `move_to`, `move`, `hide`, `destroy` work on it).
+```zl
+app = zgraphics.App(600, 400, "Pictures")
+cat = zgraphics.image("cat.png", [100, 50])                        // natural size at a position
+icon = zgraphics.image("icon.jpg", zgraphics.grid(2, 1), [0.5, 0.5], 3)   // grid cell, half size, layer 3
+web = zgraphics.image("https://example.com/a.png", [0, 0], 2)      // downloaded once into ~/.zl/images
+zgraphics.move_to(cat, [300, 200], zgraphics.tween(1, "bounce", "out"))
+cat.source("dog.png")   cat.scale(2)   cat.scale(1, 0.5)   cat.zindex(5)   cat.opacity(0.5)
+canvas.image("cat.png", x, y, w, h)       // draw a picture inside a canvas (w / h = 0: natural size)
+zgraphics.image_size("cat.png")           // [width, height]
+```
+- `scaling` is a number or `[x, y]` factors; `zoffset` is the layer (higher is drawn on top; canvases and widgets have `zindex(n)` too).
+- PNG is decoded by ZL itself (all PNG types, transparency, interlaced); JPG, GIF, WebP, HEIC, BMP... are converted with `sips` (Mac), `ffmpeg` or ImageMagick. A picture that cannot be read shows a crossed box.
+- Pictures are smoothly scaled and sharp on Retina. Image widgets let clicks through to what is under them.
+
+Full game example: `examples/satranc.zl` — chess.com-style chess against a bot (drag and drop, sliding pieces, move list, eval bar, captured pieces, promotion picker, undo, flip, hint, resign). The pieces are `zgraphics.image` widgets moved with `move_to`; the images are downloaded on first run (the "cburnett" set by Colin M.L. Burnett from Wikimedia Commons, CC BY-SA 3.0 / GPL; fallback: the chessboard.js copy). Without internet the pieces are drawn with shapes.
 
 ## Trust list
 

@@ -1,4 +1,5 @@
 #include <sys/ioctl.h>
+#include <fstream>
 #include <thread>
 #include <future>
 #include <deque>
@@ -981,7 +982,7 @@ static Theme theme(bool dark,const std::string& acc){
 struct Mask{std::vector<unsigned char> a;int w=0,h=0,asc=0;};
 struct Cmd{int op;std::vector<double> n;std::string s;Col c;};
 struct Wd{int id;std::string kind;double x=0,y=0,w=0,h=0;std::string text,placeholder;double value=0,minv=0,maxv=1,steps=0;bool checked=false,hover=false,pressed=false,visible=true,enabled=true,open=false,password=false,bold=false;
- int clicks=0,changes=0,group=0;z5::Ref command;std::vector<std::string> options;size_t cursor=0;double radius=-1,font=14,scroll=0;std::string fg,hover_col,text_col,border_col,bg_col;std::vector<Cmd> cmds;double clx=-1,cly=-1;std::vector<unsigned char> layer;bool dirty=true;int lx=0,ly=0,lw=0,lh=0;};
+ int clicks=0,changes=0,group=0;z5::Ref command;std::vector<std::string> options;size_t cursor=0;double radius=-1,font=14,scroll=0;std::string fg,hover_col,text_col,border_col,bg_col;std::vector<Cmd> cmds;double clx=-1,cly=-1,z=0;std::vector<unsigned char> layer;bool dirty=true;int lx=0,ly=0,lw=0,lh=0;};
 struct App{double w,h,s=1;int pw=0,ph=0;std::vector<unsigned char> px;std::vector<Wd> ws;int next=1,focus=0,press=0,drag=0,menu=0;bool dark=true;std::string accent="blue",bg;double mx=-1,my=-1,last=0;bool open=false;int cursor_kind=-1;};
 static std::map<long long,App> apps;static long long next_app=1;
 static double now(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
@@ -1018,10 +1019,88 @@ static void poly(App& a,const std::vector<double>& p,double ox,double oy,Col c){
    std::sort(xs.begin(),xs.end());for(size_t q=0;q+1<xs.size();q+=2){double xa=xs[q]-X0,xb=xs[q+1]-X0;if(xb<=xa)continue;int ia=(int)std::floor(xa),ib=(int)std::floor(xb);if(ia<0)ia=0;if(ib>=W)ib=W-1;
     if(ia==ib)cov[ia]+=(xb-xa)/SS;else{cov[ia]+=(ia+1-xa)/SS;for(int m=ia+1;m<ib;m++)cov[m]+=1.0/SS;cov[ib]+=(xb-ib)/SS;}}}
   for(int i=0;i<W;i++)if(cov[i]>0)blend(a,X0+i,py,c,cov[i]);}}
+// ---- images: PNG is decoded here (inflate + filters); other formats are converted with sips / ffmpeg / ImageMagick ----
+struct Img{int w=0,h=0;std::vector<unsigned char> px;bool ok=false;};
+namespace zpng{
+struct Bits{const unsigned char* p;size_t n,i;unsigned bb;int bc;int bit(){if(bc==0){if(i>=n)throw 1;bb=p[i++];bc=8;}int b=bb&1;bb>>=1;bc--;return b;}unsigned bits(int k){unsigned v=0;for(int j=0;j<k;j++)v|=(unsigned)bit()<<j;return v;}};
+struct Huff{int cnt[16];std::vector<int> sym;};
+static void build(Huff& h,const int* len,int n){for(int i=0;i<16;i++)h.cnt[i]=0;h.sym.assign(n,0);for(int i=0;i<n;i++)h.cnt[len[i]]++;h.cnt[0]=0;int off[16];off[1]=0;for(int i=1;i<15;i++)off[i+1]=off[i]+h.cnt[i];for(int i=0;i<n;i++)if(len[i])h.sym[off[len[i]]++]=i;}
+static int decode(Bits& b,const Huff& h){int code=0,first=0,index=0;for(int l=1;l<16;l++){code|=b.bit();int c=h.cnt[l];if(code-c<first)return h.sym[index+(code-first)];index+=c;first+=c;first<<=1;code<<=1;}throw 2;}
+static bool inflate(const unsigned char* d,size_t n,std::vector<unsigned char>& out){
+ static const int lb[]={3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+ static const int le[]={0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+ static const int db[]={1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
+ static const int de[]={0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
+ try{Bits b{d,n,0,0,0};int last;
+  do{last=b.bit();int type=(int)b.bits(2);
+   if(type==0){b.bc=0;if(b.i+4>n)return false;size_t len=d[b.i]|(d[b.i+1]<<8);b.i+=4;if(b.i+len>n)return false;out.insert(out.end(),d+b.i,d+b.i+len);b.i+=len;}
+   else if(type==1||type==2){Huff L,D;int len[320]={0};
+    if(type==1){for(int i=0;i<144;i++)len[i]=8;for(int i=144;i<256;i++)len[i]=9;for(int i=256;i<280;i++)len[i]=7;for(int i=280;i<288;i++)len[i]=8;build(L,len,288);for(int i=0;i<30;i++)len[i]=5;build(D,len,30);}
+    else{int nl=(int)b.bits(5)+257,nd=(int)b.bits(5)+1,nc=(int)b.bits(4)+4;static const int ord[19]={16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};int cl[19]={0};for(int i=0;i<nc;i++)cl[ord[i]]=(int)b.bits(3);Huff C;build(C,cl,19);
+     int i=0;while(i<nl+nd){int sy=decode(b,C);if(sy<16)len[i++]=sy;else{int rep=0,v=0;if(sy==16){if(i==0)return false;v=len[i-1];rep=3+(int)b.bits(2);}else if(sy==17)rep=3+(int)b.bits(3);else rep=11+(int)b.bits(7);if(i+rep>nl+nd)return false;while(rep--)len[i++]=v;}}
+     build(L,len,nl);build(D,len+nl,nd);}
+    while(true){int sy=decode(b,L);if(sy<256)out.push_back((unsigned char)sy);else if(sy==256)break;else{sy-=257;if(sy>=29)return false;int ln=lb[sy]+(int)b.bits(le[sy]);int ds=decode(b,D);if(ds>=30)return false;size_t dist=db[ds]+b.bits(de[ds]);if(dist>out.size())return false;size_t st=out.size()-dist;for(int k=0;k<ln;k++)out.push_back(out[st+k]);}}}
+   else return false;
+  }while(!last);return true;}catch(...){return false;}}
+static bool png(const std::string& data,Img& im){const unsigned char* d=(const unsigned char*)data.data();size_t n=data.size();
+ if(n<8||memcmp(d,"\x89PNG\r\n\x1a\n",8))return false;
+ auto u32=[&](size_t k){return (unsigned)d[k]<<24|(unsigned)d[k+1]<<16|(unsigned)d[k+2]<<8|(unsigned)d[k+3];};
+ size_t i=8;int W=0,H=0,bd=0,ct=0,il=0;std::vector<unsigned char> idat,pal,trns;
+ while(i+12<=n){size_t len=u32(i);if(i+12+len>n)return false;std::string type((const char*)d+i+4,4);const unsigned char* c=d+i+8;
+  if(type=="IHDR"&&len>=13){W=(int)u32(i+8);H=(int)u32(i+12);bd=c[8];ct=c[9];il=c[12];}
+  else if(type=="PLTE")pal.assign(c,c+len);else if(type=="tRNS")trns.assign(c,c+len);else if(type=="IDAT")idat.insert(idat.end(),c,c+len);else if(type=="IEND")break;
+  i+=12+len;}
+ if(W<=0||H<=0||W>16384||H>16384||idat.size()<3)return false;
+ int ch=ct==0?1:ct==2?3:ct==3?1:ct==4?2:ct==6?4:0;if(!ch)return false;if(!(bd==8||bd==16||(bd<8&&(ct==0||ct==3))))return false;
+ std::vector<unsigned char> raw;raw.reserve((size_t)W*H*ch+H);if(!inflate(idat.data()+2,idat.size()-2,raw))return false;
+ int bpp=std::max(1,ch*bd/8);im.w=W;im.h=H;im.px.assign((size_t)W*H*4,0);size_t pos=0;
+ auto pass=[&](int x0,int y0,int dx,int dy)->bool{int pw=(W-x0+dx-1)/dx,ph=(H-y0+dy-1)/dy;if(pw<=0||ph<=0)return true;size_t stride=((size_t)pw*ch*bd+7)/8;std::vector<unsigned char> prev(stride,0),cur(stride);
+  for(int y=0;y<ph;y++){if(pos+1+stride>raw.size())return false;int f=raw[pos++];memcpy(cur.data(),&raw[pos],stride);pos+=stride;
+   for(size_t k=0;k<stride;k++){int a=k>=(size_t)bpp?cur[k-bpp]:0,b=prev[k],c=k>=(size_t)bpp?prev[k-bpp]:0;int v=cur[k];
+    if(f==1)v+=a;else if(f==2)v+=b;else if(f==3)v+=(a+b)/2;else if(f==4){int p=a+b-c,pa=std::abs(p-a),pb=std::abs(p-b),pc=std::abs(p-c);v+=(pa<=pb&&pa<=pc)?a:(pb<=pc?b:c);}cur[k]=(unsigned char)v;}
+   for(int x=0;x<pw;x++){auto smp=[&](int ci)->int{if(bd==8)return cur[(size_t)x*ch+ci];if(bd==16)return cur[((size_t)x*ch+ci)*2];size_t bit=(size_t)x*bd;return (cur[bit/8]>>(8-bd-bit%8))&((1<<bd)-1);};
+    int r,g,bl,al=255;
+    if(ct==3){int ix=smp(0);if((size_t)ix*3+2<pal.size()){r=pal[ix*3];g=pal[ix*3+1];bl=pal[ix*3+2];}else r=g=bl=0;if((size_t)ix<trns.size())al=trns[ix];}
+    else if(ct==0||ct==4){int v=smp(0);if(ct==0&&trns.size()>=2&&bd<=8&&v==trns[1])al=0;if(bd<8)v=v*255/((1<<bd)-1);r=g=bl=v;if(ct==4)al=smp(1);}
+    else{r=smp(0);g=smp(1);bl=smp(2);if(ct==6)al=smp(3);}
+    size_t o=((size_t)(y0+y*dy)*W+(x0+x*dx))*4;im.px[o]=(unsigned char)r;im.px[o+1]=(unsigned char)g;im.px[o+2]=(unsigned char)bl;im.px[o+3]=(unsigned char)al;}
+   std::swap(prev,cur);}return true;};
+ bool ok=il==0?pass(0,0,1,1):(pass(0,0,8,8)&&pass(4,0,8,8)&&pass(0,4,4,8)&&pass(2,0,4,4)&&pass(0,2,2,4)&&pass(1,0,2,2)&&pass(0,1,1,2));
+ im.ok=ok;return ok;}
+}
+static std::map<std::string,Img> images;
+static std::string file_bytes(const std::string& p){std::ifstream f(p,std::ios::binary);if(!f)return "";return std::string(std::istreambuf_iterator<char>(f),{});}
+static const Img& image(const std::string& path){auto it=images.find(path);if(it!=images.end())return it->second;Img im;std::string data=file_bytes(path);
+ if(!zpng::png(data,im)&&!data.empty()){const char* td=getenv("TMPDIR");std::string tmp=std::string(td&&*td?td:"/tmp")+"/zl-img-"+std::to_string(getpid())+"-"+std::to_string(images.size())+".png";
+  auto q=[](const std::string& x){std::string o="'";for(char c:x){if(c=='\'')o+="'\\''";else o+=c;}return o+"'";};
+  const std::string cmds[]={"sips -s format png "+q(path)+" --out "+q(tmp),"ffmpeg -loglevel quiet -y -i "+q(path)+" -frames:v 1 "+q(tmp),"convert "+q(path+"[0]")+" "+q(tmp),"magick "+q(path+"[0]")+" "+q(tmp)};
+  for(auto& c:cmds){if(std::system((c+" >/dev/null 2>&1").c_str())==0){im=Img();if(zpng::png(file_bytes(tmp),im))break;}}
+  std::remove(tmp.c_str());}
+ if(!im.ok){im=Img();std::fprintf(stderr,"zgraphics: image could not be loaded: %s\n",path.c_str());}
+ return images.emplace(path,std::move(im)).first->second;}
+// resized copies (premultiplied, device pixels); a tent filter: smooth when enlarging, averages when shrinking
+struct Scaled{int w=0,h=0;std::vector<float> px;};
+static std::map<std::string,Scaled> scaled_cache;
+static void resample(const std::vector<float>& src,int sw,int sh,int dw,int dh,bool horiz,std::vector<float>& dst){int n=horiz?sw:sh,m=horiz?dw:dh;dst.assign((size_t)(horiz?dw*sh:sw*dh)*4,0.f);double sc=(double)n/m,sup=std::max(1.0,sc);
+ for(int o=0;o<m;o++){double c=(o+0.5)*sc-0.5;int i0=(int)std::floor(c-sup),i1=(int)std::ceil(c+sup);std::vector<std::pair<int,float>> wt;float tot=0;for(int i=i0;i<=i1;i++){double w=1.0-std::fabs(i-c)/sup;if(w<=0)continue;int ii=std::max(0,std::min(n-1,i));wt.push_back({ii,(float)w});tot+=(float)w;}if(tot<=0)continue;
+  int other=horiz?sh:dw;for(int k=0;k<other;k++){float acc[4]={0,0,0,0};for(auto& p:wt){size_t si=horiz?((size_t)k*sw+p.first)*4:((size_t)p.first*sw+k)*4;for(int ch=0;ch<4;ch++)acc[ch]+=src[si+ch]*p.second;}size_t di=horiz?((size_t)k*dw+o)*4:((size_t)o*dw+k)*4;for(int ch=0;ch<4;ch++)dst[di+ch]=acc[ch]/tot;}}}
+static const Scaled& scaled_image(const std::string& path,const Img& im,int dw,int dh){std::string key=path+"\x01"+std::to_string(dw)+"x"+std::to_string(dh);auto it=scaled_cache.find(key);if(it!=scaled_cache.end())return it->second;if(scaled_cache.size()>600)scaled_cache.clear();
+ std::vector<float> src((size_t)im.w*im.h*4);for(size_t i=0;i<(size_t)im.w*im.h;i++){float a=im.px[i*4+3]/255.f;src[i*4]=im.px[i*4]/255.f*a;src[i*4+1]=im.px[i*4+1]/255.f*a;src[i*4+2]=im.px[i*4+2]/255.f*a;src[i*4+3]=a;}
+ std::vector<float> tmp;Scaled s;s.w=dw;s.h=dh;resample(src,im.w,im.h,dw,im.h,true,tmp);resample(tmp,dw,im.h,dw,dh,false,s.px);return scaled_cache.emplace(key,std::move(s)).first->second;}
+// draws an image with its top-left at (x,y), w x h points (0 = natural size), opacity 0..1
+static void draw_image(App& a,const std::string& path,double x,double y,double w,double h,double opacity=1){const Img& im=image(path);
+ if(!im.ok){if(w<=0)w=64;if(h<=0)h=64;rrect(a,x,y,w,h,4,{0.5,0.5,0.5,0.35});line(a,x+6,y+6,x+w-6,y+h-6,2,{0.9,0.3,0.3,0.8});line(a,x+w-6,y+6,x+6,y+h-6,2,{0.9,0.3,0.3,0.8});return;}
+ if(w<=0&&h<=0){w=im.w;h=im.h;}else if(w<=0)w=h*im.w/im.h;else if(h<=0)h=w*im.h/im.w;
+ int X=(int)std::lround(x*a.s),Y=(int)std::lround(y*a.s),dw=(int)std::lround(w*a.s),dh=(int)std::lround(h*a.s);if(dw<=0||dh<=0||dw>8192||dh>8192)return;
+ const Scaled& sc=scaled_image(path,im,dw,dh);float op=(float)std::max(0.0,std::min(1.0,opacity));
+ int x0=std::max(X,(int)cx0),y0=std::max(Y,(int)cy0),x1=std::min(X+dw,(int)std::ceil(cx1)),y1=std::min(Y+dh,(int)std::ceil(cy1));
+ for(int py=y0;py<y1;py++)for(int px=x0;px<x1;px++){const float* s=&sc.px[((size_t)(py-Y)*dw+(px-X))*4];float al=s[3]*op;if(al<=0.001f)continue;unsigned char* p=&a.px[((size_t)py*a.pw+px)*4];
+  for(int ch=0;ch<3;ch++){float v=p[ch]*(1-al)+s[ch]*op*255.f;p[ch]=(unsigned char)std::max(0.f,std::min(255.f,v+0.5f));}p[3]=255;}}
 static void run_cmds(App& a,Wd& w){for(auto& c:w.cmds){auto& n=c.n;double X=w.x,Y=w.y;auto N=[&](size_t i){return i<n.size()?n[i]:0.0;};
  switch(c.op){case 1:rrect(a,X+N(0),Y+N(1),N(2),N(3),N(4),c.c);break;case 2:circle(a,X+N(0),Y+N(1),N(2),c.c);break;case 3:ring(a,X+N(0),Y+N(1),N(2),N(3),c.c);break;
   case 4:poly(a,n,X,Y,c.c);break;case 5:line(a,X+N(0),Y+N(1),X+N(2),Y+N(3),N(4),c.c);break;
   case 6:{size_t m=(n.size()-2)/2;double wd=n[0];bool closed=n[1]>0;for(size_t i=0;i+1<m;i++)line(a,X+n[2+2*i],Y+n[3+2*i],X+n[4+2*i],Y+n[5+2*i],wd,c.c);if(closed&&m>2)line(a,X+n[2+2*(m-1)],Y+n[3+2*(m-1)],X+n[2],Y+n[3],wd,c.c);break;}
+  case 8:draw_image(a,c.s,X+N(0),Y+N(1),N(2),N(3),n.size()>4?N(4):1.0);break;
   case 7:{double sz=N(2);int al=(int)N(4);if(al==1)text_mid(a,c.s,X+N(0)-500,Y+N(1),1000,0,sz,N(3)>0,c.c);else draw_text(a,c.s,X+N(0)-(al==2?text_w(a,c.s,sz,N(3)>0):0),Y+N(1),sz,N(3)>0,c.c);break;}}}}
 // ---- utf-8 helpers ----
 static size_t prev_cp(const std::string& s,size_t i){if(!i)return 0;i--;while(i>0&&((unsigned char)s[i]&0xC0)==0x80)i--;return i;}
@@ -1040,12 +1119,14 @@ static size_t cursor_at(App& a,Wd& w,double x,double y){double size=w.font;
  std::string t=shown(w);double off=w.scroll;size_t best=0;double bd=1e9;for(size_t i=0;;i=next_cp(w.text,i)){double d=std::fabs(w.x+ent_pad-off+text_w(a,t.substr(0,shown_index(w,i)),size)-x);if(d<bd){bd=d;best=i;}if(i>=w.text.size())break;}return best;}
 static void draw(App& a){const Theme T=theme(a.dark,a.accent);noclip(a);Col bg=pick(a.bg,T.bg);for(size_t i=0;i<a.px.size();i+=4){a.px[i]=(unsigned char)(bg.r*255);a.px[i+1]=(unsigned char)(bg.g*255);a.px[i+2]=(unsigned char)(bg.b*255);a.px[i+3]=255;}
  bool blink=std::fmod(now(),1.0)<0.6;Wd* menu=nullptr;
- for(auto& w:a.ws){if(!w.visible)continue;noclip(a);double r=w.radius>=0?w.radius:6;Col acc=pick(w.fg,T.accent),acch=pick(w.hover_col,T.accent_hover);Col tc=pick(w.text_col,T.text);if(!w.enabled)tc=T.text_off;
+ std::vector<Wd*> order;for(auto& x:a.ws)order.push_back(&x);std::stable_sort(order.begin(),order.end(),[](Wd* p,Wd* q){return p->z<q->z;});bool dyn=false;
+ for(Wd* wp:order){Wd& w=*wp;if(!w.visible)continue;noclip(a);double r=w.radius>=0?w.radius:6;Col acc=pick(w.fg,T.accent),acch=pick(w.hover_col,T.accent_hover);Col tc=pick(w.text_col,T.text);if(!w.enabled)tc=T.text_off;
   if(w.kind=="canvas"){double s=a.s;cx0=std::max(0.0,w.x*s);cy0=std::max(0.0,w.y*s);cx1=std::min((double)a.pw,(w.x+w.w)*s);cy1=std::min((double)a.ph,(w.y+w.h)*s);
    int X0=(int)cx0,Y0=(int)cy0,X1=(int)std::ceil(cx1),Y1=(int)std::ceil(cy1);if(X1<=X0||Y1<=Y0){noclip(a);continue;}
-   if(w.dirty||w.lx!=X0||w.ly!=Y0||w.lw!=X1-X0||w.lh!=Y1-Y0){run_cmds(a,w);w.lx=X0;w.ly=Y0;w.lw=X1-X0;w.lh=Y1-Y0;w.layer.resize((size_t)w.lw*w.lh*4);for(int y=0;y<w.lh;y++)memcpy(&w.layer[(size_t)y*w.lw*4],&a.px[((size_t)(Y0+y)*a.pw+X0)*4],(size_t)w.lw*4);w.dirty=false;}
+   if(w.dirty||dyn||w.lx!=X0||w.ly!=Y0||w.lw!=X1-X0||w.lh!=Y1-Y0){run_cmds(a,w);w.lx=X0;w.ly=Y0;w.lw=X1-X0;w.lh=Y1-Y0;w.layer.resize((size_t)w.lw*w.lh*4);for(int y=0;y<w.lh;y++)memcpy(&w.layer[(size_t)y*w.lw*4],&a.px[((size_t)(Y0+y)*a.pw+X0)*4],(size_t)w.lw*4);w.dirty=dyn;}
    else for(int y=0;y<w.lh;y++)memcpy(&a.px[((size_t)(Y0+y)*a.pw+X0)*4],&w.layer[(size_t)y*w.lw*4],(size_t)w.lw*4);
    noclip(a);continue;}
+  if(w.kind=="image"){draw_image(a,w.text,w.x,w.y,w.w,w.h,w.value);dyn=true;noclip(a);continue;}
   if(w.kind=="frame"){rrect_border(a,w.x,w.y,w.w,w.h,r,w.border_col.empty()?0:2,pick(w.fg,T.frame),pick(w.border_col,T.entry_border));}
   else if(w.kind=="label"){Col lb=pick(w.fg,{0,0,0,0});if(lb.a>0)rrect(a,w.x,w.y,w.w,w.h,r,lb);text_mid(a,w.text,w.x,w.y,w.w,w.h,w.font,w.bold,tc,w.value<0?0:w.value>0?2:1);}
   else if(w.kind=="button"){Col c=w.enabled?((w.hover||w.pressed)?acch:acc):T.track;rrect_border(a,w.x,w.y,w.w,w.h,r,w.border_col.empty()?0:2,c,pick(w.border_col,T.entry_border));text_mid(a,w.text,w.x,w.y,w.w,w.h,w.font,w.bold,w.text_col.empty()?(w.enabled?T.on_accent:T.text_off):tc);}
@@ -1078,7 +1159,7 @@ static void draw(App& a){const Theme T=theme(a.dark,a.accent);noclip(a);Col bg=p
   for(size_t i=0;i<w.options.size();i++){double iy=w.y+w.h+8+i*ih;bool hv=a.mx>=w.x&&a.mx<w.x+w.w&&a.my>=iy&&a.my<iy+ih;if(hv)rrect(a,w.x+4,iy,w.w-8,ih,4,T.menu_hover);text_mid(a,w.options[i],w.x+ent_pad,iy,w.w,ih,w.font,false,T.text,0);}}}
 static void set_cursor(App& a,int k){if(k==a.cursor_kind)return;a.cursor_kind=k;if(auto f=opt<void(*)(int)>("zg_cursor"))f(k);}
 static void handle(App& a,int type,double x,double y,int code,const std::string& txt,std::vector<std::pair<int,z5::VL>>& cbs){
- auto hit=[&](double px,double py)->Wd*{for(auto it=a.ws.rbegin();it!=a.ws.rend();++it)if(it->kind!="frame"&&inside(*it,px,py)&&it->enabled)return &*it;return nullptr;};
+ auto hit=[&](double px,double py)->Wd*{Wd* best=nullptr;for(auto& w:a.ws)if(w.kind!="frame"&&w.kind!="image"&&inside(w,px,py)&&w.enabled&&(!best||w.z>=best->z))best=&w;return best;};
  auto slide=[&](Wd& w,double px){double kr=w.h/2;double f=(px-w.x-kr)/std::max(1.0,w.w-2*kr);f=std::max(0.0,std::min(1.0,f));double v=w.minv+f*(w.maxv-w.minv);if(w.steps>0){double st=(w.maxv-w.minv)/w.steps;v=w.minv+std::round((v-w.minv)/st)*st;}if(v!=w.value){w.value=v;w.changes++;}};
  if(type==1||type==2||type==3){a.mx=x;a.my=y;}
  if(type==1){for(auto& w:a.ws)w.hover=false;if(a.drag){if(auto w=find(a,a.drag))slide(*w,x);}
@@ -1126,6 +1207,7 @@ V* call(const std::string& s,z5::VL& a){
   auto sc=opt<double(*)()>("zg_scale");ap.s=sc?std::max(1.0,sc()):1;ap.pw=(int)std::lround(ap.w*ap.s);ap.ph=(int)std::lround(ap.h*ap.s);ap.px.assign((size_t)ap.pw*ap.ph*4,0);ap.open=true;ap.last=now();auto id=next_app++;apps.emplace(id,std::move(ap));return integer(id);}
  if(s=="__ui_theme"){auto& ap=app(a.at(0));std::string m=show(a.at(1));if(m=="dark")ap.dark=true;else if(m=="light")ap.dark=false;else if(m=="system"){auto f=opt<int(*)()>("zg_dark");ap.dark=f?f():true;}if(a.size()>2&&show(a[2])!="")ap.accent=show(a[2]);if(a.size()>3)ap.bg=show(a[3]);return z5_nil();}
  if(s=="__ui_add"){auto& ap=app(a.at(0));Wd w;w.id=ap.next++;w.kind=show(a.at(1));w.x=num(a.at(2));w.y=num(a.at(3));w.w=num(a.at(4));w.h=num(a.at(5));w.text=a.size()>6?show(a[6]):"";
+  if(w.kind=="image"){w.value=1;const Img& im=image(w.text);double iw=im.ok?im.w:64,ih=im.ok?im.h:64;if(w.w<=0&&w.h<=0){w.w=iw;w.h=ih;}else if(w.w<=0)w.w=w.h*iw/ih;else if(w.h<=0)w.h=w.w*ih/iw;}
   if(w.kind=="label"){w.value=-1;if(w.w<=0)w.w=text_w(ap,w.text,w.font)+8;if(w.h<=0)w.h=28;}
   if(w.w<=0)w.w=w.kind=="slider"||w.kind=="progressbar"?200:w.kind=="textbox"?200:w.kind=="checkbox"||w.kind=="radio"||w.kind=="switch"?text_w(ap,w.text,w.font)+60:140;
   if(w.h<=0)w.h=w.kind=="progressbar"?8:w.kind=="slider"?16:w.kind=="textbox"?200:w.kind=="checkbox"||w.kind=="radio"?24:w.kind=="switch"?24:28;
@@ -1142,15 +1224,16 @@ V* call(const std::string& s,z5::VL& a){
   if(p=="options"){if(set){w->options.clear();if(v->k==V::List)for(auto x:v->a)w->options.push_back(show(x));return z5_nil();}auto l=make(V::List);for(auto& o:w->options)l->a.push_back(text(o));return l;}
   if(p=="focus"){if(set){ap.focus=z5_truth(v)?w->id:0;return z5_nil();}return z5_bool(ap.focus==w->id);}
   if(p=="clicks"){auto n=w->clicks;w->clicks=0;return integer(n);}if(p=="changes"){auto n=w->changes;w->changes=0;return integer(n);}
-  if(p=="pressed")return z5_bool(w->pressed);if(p=="kind")return text(w->kind);if(p=="click_x")return real(w->clx);if(p=="click_y")return real(w->cly);
+  if(p=="pressed")return z5_bool(w->pressed);if(p=="z")return D(w->z);if(p=="opacity")return D(w->value);if(p=="kind")return text(w->kind);if(p=="click_x")return real(w->clx);if(p=="click_y")return real(w->cly);
   fail("zgraphics: unknown setting '"+p+"'");}
  if(s=="__ui_draw"){auto& ap=app(a.at(0));Wd* w=find(ap,(int)asint(a.at(1)));if(!w)fail("zgraphics: this widget was removed");std::string op=show(a.at(2));
   w->dirty=true;if(op=="clear"){w->cmds.clear();return z5_nil();}
-  static const std::map<std::string,int> ops={{"rect",1},{"circle",2},{"ring",3},{"poly",4},{"line",5},{"lines",6},{"text",7}};auto it=ops.find(op);if(it==ops.end())fail("zgraphics: unknown drawing '"+op+"'");
-  Cmd c;c.op=it->second;c.c=col(show(a.at(3)),{0,0,0,1});for(size_t i=4;i<a.size();i++){V* v=a[i];if(v->k==V::List){for(auto x:v->a)c.n.push_back(num(x));}else if(v->k==V::Text&&c.op==7&&c.s.empty())c.s=v->s;else c.n.push_back(num(v));}
+  static const std::map<std::string,int> ops={{"rect",1},{"circle",2},{"ring",3},{"poly",4},{"line",5},{"lines",6},{"text",7},{"image",8}};auto it=ops.find(op);if(it==ops.end())fail("zgraphics: unknown drawing '"+op+"'");
+  Cmd c;c.op=it->second;c.c=col(show(a.at(3)),{0,0,0,1});for(size_t i=4;i<a.size();i++){V* v=a[i];if(v->k==V::List){for(auto x:v->a)c.n.push_back(num(x));}else if(v->k==V::Text&&(c.op==7||c.op==8)&&c.s.empty())c.s=v->s;else c.n.push_back(num(v));}
   w->cmds.push_back(std::move(c));return z5_nil();}
  if(s=="__ui_remove"){auto& ap=app(a.at(0));int id=(int)asint(a.at(1));ap.ws.erase(std::remove_if(ap.ws.begin(),ap.ws.end(),[&](const Wd& w){return w.id==id;}),ap.ws.end());return z5_nil();}
  if(s=="__ui_update"){return z5_bool(update(app(a.at(0))));}
+ if(s=="__ui_image_size"){const Img& im=image(show(a.at(0)));auto l=make(V::List);l->a={integer(im.ok?im.w:0),integer(im.ok?im.h:0)};return l;}
  if(s=="__ui_mouse"){auto& ap=app(a.at(0));auto l=make(V::List);l->a={real(ap.mx),real(ap.my)};return l;}
  if(s=="__ui_close"){apps.erase(asint(a.at(0)));if(auto f=opt<void(*)()>("zg_close"))f();return z5_nil();}
  return nullptr;}
