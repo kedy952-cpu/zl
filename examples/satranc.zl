@@ -5,9 +5,9 @@
 // Taşı sürükleyip bırak ya da önce taşa sonra kareye tıkla.
 // Sağdaki panel: hamle listesi, geri al, tahtayı çevir, ipucu, teslim ol, yeni oyun.
 //
-// Taş resimleri ilk açılışta internetten indirilir (~/.zl/images): Wikimedia Commons'taki
-// "cburnett" seti (Colin M.L. Burnett, CC BY-SA 3.0 / GPL), olmazsa chessboard.js'in kopyası.
-// İnternet yoksa taşlar eskisi gibi çizgiyle çizilir.
+// Taş resimleri satranc_taslar/ klasöründe (wK.png, bQ.png ...): "cburnett" seti
+// (Colin M.L. Burnett, CC BY-SA 3.0 / GPL — lichess'in taşları). Klasör yoksa internetten
+// indirilir (~/.zl/images), o da olmazsa taşlar çizgiyle çizilir.
 
 S = 70
 PAD = 16
@@ -50,6 +50,12 @@ bool taslariHazirla() {
         if (p < 0) { renk = "b" }
         dosya = "Chess_" + w[0] + w[1] + "t45.svg"
         yol = ""
+        // 1) bilgisayardaki dosya (programın yanındaki satranc_taslar klasörü)
+        ad = renk + w[0].upper("en") + ".png"
+        for (k in ["satranc_taslar/", "examples/satranc_taslar/", "../examples/satranc_taslar/"]) {
+            if (yol == "" && f.exists(k + ad) && zgraphics.image_size(k + ad)[0] > 0) { yol = k + ad }
+        }
+        // 2) internet
         for (boy in ["240", "250", "120"]) {
             if (yol == "") {
                 y = zgraphics.fetch("https://upload.wikimedia.org/wikipedia/commons/thumb/" + w[2] + "/" + dosya + "/" + boy + "px-" + dosya + ".png", "zl_satranc_" + renk + w[0] + boy + ".png")
