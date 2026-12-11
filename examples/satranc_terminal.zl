@@ -1,0 +1,162 @@
+#import { satranc_motor }
+
+// ZL Satranç — terminal sürümü (pencere gerekmez: Ranix, SSH, sunucular)
+// Hamle yaz: e2e4, g1f3, e7e8q (terfi: q vezir, r kale, b fil, n at)
+// Komutlar: yardim, geri, ipucu, cevir, yeni, cik
+//
+//   zl run examples/satranc_terminal.zl
+//   Statik (Ranix / herhangi bir Linux x86-64):
+//   ZL_LDFLAGS=-static zl compile examples/satranc_terminal.zl ranix/zl-satranc
+
+HARFLER = ".PNBRQK"
+
+string tasHarfi(int p) {
+    if (p == 0) { return "." }
+    h = HARFLER[abs(p)]
+    if (p < 0) { return h.lower("en") }
+    return h
+}
+
+string kareAdi(int i) { return "abcdefgh"[i % 8] + string(8 - i / 8) }
+
+// "e2" -> kare numarası (0 = a8, 63 = h1), yanlışsa -1
+int kare(s) {
+    if (len(s) != 2) { return -1 }
+    int c = "abcdefgh".find(s[0])
+    int r = "12345678".find(s[1])
+    if (c < 0 || r < 0) { return -1 }
+    return (7 - r) * 8 + c
+}
+
+void tahtaYaz(ints b, int renk, ints son) {
+    log("")
+    for (int rr = 0; rr < 8; rr++) {
+        int r = rr
+        if (renk == -1) { r = 7 - rr }
+        satir = "  " + string(8 - r) + "  "
+        for (int cc = 0; cc < 8; cc++) {
+            int c = cc
+            if (renk == -1) { c = 7 - cc }
+            int i = r * 8 + c
+            h = tasHarfi(b[i])
+            if (i == son[0] || i == son[1]) { satir = satir + "[" + h + "]" }
+            else { satir = satir + " " + h + " " }
+        }
+        log(satir)
+    }
+    if (renk == 1) { log("      a  b  c  d  e  f  g  h") } else { log("      h  g  f  e  d  c  b  a") }
+    log("")
+}
+
+void yardim() {
+    log("Hamle: e2e4  g1f3  e1g1 (rok)  e7e8q (terfi: q r b n)")
+    log("Komutlar: yardim, geri, ipucu, cevir, yeni, cik")
+    log("Buyuk harf beyaz, kucuk harf siyah: P piyon N at B fil R kale Q vezir K sah")
+}
+
+// yazılan hamleyi motorun hamlesine çevir (yasal değilse -1)
+int hamleBul(ints b, s) {
+    if (len(s) != 4 && len(s) != 5) { return -1 }
+    int f = kare(substr(s, 0, 2))
+    int t = kare(substr(s, 2, 4))
+    if (f < 0 || t < 0) { return -1 }
+    int terfi = 5
+    if (len(s) == 5) {
+        int k = "  nbrq".find(s[4])
+        if (k < 2) { return -1 }
+        terfi = k
+    }
+    ml = ints(256)
+    int n = yasal(b, ml)
+    for (int j = 1; j <= n; j++) {
+        int m = ml[j]
+        if (m % 64 == f && (m / 64) % 64 == t) {
+            int mt = m / 4096
+            if (mt == 0 || mt == terfi) { return m }
+        }
+    }
+    return -1
+}
+
+string hamleYazi(int m) {
+    s = kareAdi(m % 64) + kareAdi((m / 64) % 64)
+    if (m / 4096 > 0) { s = s + "  nbrq"[m / 4096] }
+    return s
+}
+
+// oyun bitti mi? bittiyse yazar ve true döner
+bool bittiMi(ints b, int renk) {
+    ml = ints(256)
+    if (yasal(b, ml) > 0) { return false }
+    if (sahta(b, b[69]) == 1) {
+        if (b[69] == renk) { log("Sah mat! Bot kazandi.") } else { log("Sah mat! Sen kazandin.") }
+    } else { log("Pat, berabere.") }
+    return true
+}
+
+log("=== ZL Satranc (terminal) ===")
+yardim()
+r = input("Beyaz mi siyah mi? (b/s) [b]: ").lower("en")
+int renk = 1
+if (r == "s" || r == "siyah") { renk = -1 }
+z = input("Zorluk 1-5 [3]: ")
+int derin = 3
+if (z == "1" || z == "2" || z == "3" || z == "4" || z == "5") { derin = int(z) }
+
+b = yeniTahta()
+gecmis = []
+son = ints(2)
+son[0] = -1
+son[1] = -1
+int gorunum = renk
+bool bitti = false
+
+while (true) {
+    if (!bitti && b[69] != renk) {
+        log("Bot dusunuyor...")
+        int m = enIyi(b, derin)
+        gecmis.add(copy(b))
+        oyna(b, m)
+        son[0] = m % 64
+        son[1] = (m / 64) % 64
+        log("Bot: " + hamleYazi(m))
+    }
+    tahtaYaz(b, gorunum, son)
+    if (!bitti) {
+        bitti = bittiMi(b, renk)
+        if (!bitti && sahta(b, b[69]) == 1) { log("Sah!") }
+    }
+    s = input("hamle> ").lower("en").strip()
+    if (s == "cik" || s == "q" || s == "exit") { break }
+    elif (s == "yardim" || s == "help" || s == "?") { yardim() }
+    elif (s == "cevir") { gorunum = -gorunum }
+    elif (s == "yeni") {
+        b = yeniTahta()
+        gecmis = []
+        son[0] = -1
+        son[1] = -1
+        bitti = false
+    } elif (s == "geri") {
+        if (len(gecmis) >= 2) {
+            gecmis.pop()
+            b = gecmis.pop()
+            son[0] = -1
+            son[1] = -1
+            bitti = false
+        } else { log("Geri alinacak hamle yok.") }
+    } elif (s == "ipucu") {
+        if (!bitti) { log("Ipucu: " + hamleYazi(enIyi(b, derin))) }
+    } elif (bitti) {
+        log("Oyun bitti. 'yeni' ya da 'cik' yaz.")
+    } else {
+        int m = hamleBul(b, s)
+        if (m < 0) { log("Gecersiz hamle: " + s + "  (ornek: e2e4, yardim)") }
+        else {
+            gecmis.add(copy(b))
+            oyna(b, m)
+            son[0] = m % 64
+            son[1] = (m / 64) % 64
+        }
+    }
+}
+log("Gorusuruz!")
