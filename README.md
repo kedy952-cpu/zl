@@ -8,7 +8,7 @@ Install: macOS/Linux `sh install.sh` (or double-click `ZL Kurulum.command` on Ma
 `zl kernel examples/kernel/kernel.zl kernel.elf`
 `zl compile examples/kernel/kernel.zl kernel.elf --freestanding`
 `zl kernel -r examples/kernel/kernel.zl kernel.elf` (requires qemu-system-i386)
-Kernel is a 32-bit x86 Multiboot ELF, not a complete operating system. Linux requires GNU as/ld; macOS requires clang and ld.lld on PATH (for example via Homebrew lld). QEMU is separate. Tested ELF creation on Linux only, not booted.
+Kernel is a 32-bit x86 Multiboot ELF, not a complete operating system. Linux requires GNU as/ld; macOS requires clang and ld.lld on PATH (for example via Homebrew lld). QEMU is separate. 
 
 ## Source libraries
 `#import { screen }` or multiline imports. Local files take precedence over cached packages in ~/.zl/libs (override ZL_LIB_DIR). Set `ZL_REPOSITORY` to a trusted HTTPS directory serving NAME.zl files; `zl install NAME` downloads and caches a source library. Missing imports automatically download from that directory. No public ZL registry is supplied; network installation not tested. Imports expand recursively, duplicate canonical files are skipped, cycles fail. `zl expand input.zl combined.zl` shows the merged source. Use only trusted source packages; no signatures or version resolution. In kernel mode helper functions with no arguments and no return value are inlined; no runtime imports or libc. Only supported kernel statements are allowed.
@@ -204,7 +204,7 @@ app.optionmenu(["Istanbul", "Ankara"], 260, 20)
 app.textbox(260, 60, 200, 120)
 app.run()
 ```
-Also: `label`, `password`, `radio`, `progressbar`, `frame`; every widget has `get()`, `set()`, `clicked()`, `configure(...)`, `hide()`, `color(...)`, `font(...)`.
+Also: `label`, `password`, `radio`, `progressbar`, `frame`; every widget has `get()`, `set()`, `clicked()`, `pressed()` (mouse button held on it, for drag and drop), `configure(...)`, `hide()`, `color(...)`, `font(...)`.
 QML also runs with `zgraphics.qml { ... }`.
 
 ### Moving things: zgraphics.move_to + tween
@@ -227,6 +227,8 @@ app.run()
 - `move_to` returns the running tween: `.wait()` (wait until it ends, the window keeps drawing), `.pause()`, `.play()`, `.cancel()`, `.done()`. A new `move_to` on the same widget replaces the old one.
 - Tweens advance inside `app.update()` / `app.run()`; in your own loop just call `app.update()`. Also: `zgraphics.pos(obj)` → `[x, y]`, `zgraphics.ease(style, direction, t)`.
 See `examples/tween_ornek.zl`.
+
+Full game example: `examples/satranc.zl` — chess.com-style chess against a bot (drag and drop, sliding pieces, move list, eval bar, captured pieces, promotion picker, undo, flip, hint, resign).
 
 ## Trust list
 

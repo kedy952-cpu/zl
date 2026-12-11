@@ -1142,7 +1142,7 @@ V* call(const std::string& s,z5::VL& a){
   if(p=="options"){if(set){w->options.clear();if(v->k==V::List)for(auto x:v->a)w->options.push_back(show(x));return z5_nil();}auto l=make(V::List);for(auto& o:w->options)l->a.push_back(text(o));return l;}
   if(p=="focus"){if(set){ap.focus=z5_truth(v)?w->id:0;return z5_nil();}return z5_bool(ap.focus==w->id);}
   if(p=="clicks"){auto n=w->clicks;w->clicks=0;return integer(n);}if(p=="changes"){auto n=w->changes;w->changes=0;return integer(n);}
-  if(p=="kind")return text(w->kind);if(p=="click_x")return real(w->clx);if(p=="click_y")return real(w->cly);
+  if(p=="pressed")return z5_bool(w->pressed);if(p=="kind")return text(w->kind);if(p=="click_x")return real(w->clx);if(p=="click_y")return real(w->cly);
   fail("zgraphics: unknown setting '"+p+"'");}
  if(s=="__ui_draw"){auto& ap=app(a.at(0));Wd* w=find(ap,(int)asint(a.at(1)));if(!w)fail("zgraphics: this widget was removed");std::string op=show(a.at(2));
   w->dirty=true;if(op=="clear"){w->cmds.clear();return z5_nil();}

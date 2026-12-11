@@ -94,6 +94,7 @@ module ZWidget {
     string text(self) { return __ui_get(self.app, self.id, "text") }
     void set_text(self, t) { __ui_set(self.app, self.id, "text", string(t)) }
     bool clicked(self) { return __ui_get(self.app, self.id, "clicks") > 0 }
+    bool pressed(self) { return __ui_get(self.app, self.id, "pressed") }   // mouse button held down on it
     bool changed(self) { return __ui_get(self.app, self.id, "changes") > 0 }
     void command(self, fn) { __ui_set(self.app, self.id, "command", fn) }
     void hide(self) { __ui_set(self.app, self.id, "visible", false) }

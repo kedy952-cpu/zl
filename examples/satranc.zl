@@ -1,13 +1,24 @@
 #import { zgraphics }
 #import { satranc_motor }
 
-// ZL Satranç: bota karşı oyna. Taşına tıkla, sonra gideceği kareye tıkla.
+// ZL Satranç — chess.com tarzı, bota karşı.
+// Taşı sürükleyip bırak ya da önce taşa sonra kareye tıkla.
+// Sağdaki panel: hamle listesi, geri al, tahtayı çevir, ipucu, teslim ol, yeni oyun.
 
-S = 76
-BX = 20
-BY = 64
+S = 70
+PAD = 16
+BAR = 44
+EVW = 16
+BX = PAD + EVW + 8
+BY = PAD + BAR + 6
+PX = BX + S * 8 + 16
+PW = 300
+PH = S * 8 + BAR * 2 + 12
+LY = 100
+LB = PH - 160
 ACIK = "#ebecd0"
 KOYU = "#779556"
+ANIM = 0.18
 
 module Oyun {
     __construct__(self) {
@@ -18,10 +29,32 @@ module Oyun {
         self.bitti = false
         self.botsira = false
         self.renk = 1
+        self.cevir = false
+        self.gecmis = []
+        self.kodlar = []
+        self.hamleler = []
+        self.sonuc = ""
+        self.baslik = ""
+        self.altyazi = ""
+        self.kart = false
+        self.ipucu = -1
+        self.tf = -1
+        self.tt = -1
+        self.surukle = -1
+        self.basili = false
+        self.ilkSecim = false
+        self.anim = false
+        self.anim_p = 0
+        self.anim_f = 0
+        self.anim_t = 0
+        self.anim_t0 = 0.0
+        self.eval = 0
+        self.mx = 0.0
+        self.my = 0.0
     }
 }
 
-// ---------- taş çizimleri (0..100 birimlik kutuda) ----------
+// ---------- taş çizimleri (0..100 birimlik kutuda, boy = piksel) ----------
 
 void egri(l, x0, y0, cx, cy, x1, y1) {
     for (int i = 1; i <= 10; i++) {
@@ -32,35 +65,35 @@ void egri(l, x0, y0, cx, cy, x1, y1) {
     }
 }
 
-any yerlestir(l, x, y) {
+any yerlestir(l, x, y, boy) {
     o = []
     int n = len(l)
     for (int i = 0; i < n; i += 2) {
-        o.add(x + l[i] * S / 100.0)
-        o.add(y + l[i + 1] * S / 100.0)
+        o.add(x + l[i] * boy / 100.0)
+        o.add(y + l[i + 1] * boy / 100.0)
     }
     return o
 }
 
-void sekil(l, x, y, dolgu, cizgi) {
-    p = yerlestir(l, x, y)
-    tahtaC.polygon(p, dolgu)
-    tahtaC.lines(p, cizgi, S * 0.035, true)
+void sekil(cv, l, x, y, boy, dolgu, hat) {
+    p = yerlestir(l, x, y, boy)
+    cv.polygon(p, dolgu)
+    cv.lines(p, hat, boy * 0.035, true)
 }
 
-void kutu(x0, y0, x1, y1, x, y, dolgu, cizgi) {
-    sekil([x0, y0, x1, y0, x1, y1, x0, y1], x, y, dolgu, cizgi)
+void kutu(cv, x0, y0, x1, y1, x, y, boy, dolgu, hat) {
+    sekil(cv, [x0, y0, x1, y0, x1, y1, x0, y1], x, y, boy, dolgu, hat)
 }
 
-void top(cx, cy, r, x, y, dolgu, cizgi) {
-    k = S / 100.0
-    tahtaC.circle(x + cx * k, y + cy * k, r * k + S * 0.0175, cizgi)
-    tahtaC.circle(x + cx * k, y + cy * k, r * k - S * 0.0175, dolgu)
+void top(cv, cx, cy, r, x, y, boy, dolgu, hat) {
+    k = boy / 100.0
+    cv.circle(x + cx * k, y + cy * k, r * k + boy * 0.0175, hat)
+    cv.circle(x + cx * k, y + cy * k, r * k - boy * 0.0175, dolgu)
 }
 
-void cizgi(x0, y0, x1, y1, x, y, renk) {
-    k = S / 100.0
-    tahtaC.line(x + x0 * k, y + y0 * k, x + x1 * k, y + y1 * k, renk, S * 0.03)
+void cizgi(cv, x0, y0, x1, y1, x, y, boy, renk) {
+    k = boy / 100.0
+    cv.line(x + x0 * k, y + y0 * k, x + x1 * k, y + y1 * k, renk, boy * 0.03)
 }
 
 TABAN = [22, 88, 78, 88, 78, 83, 72, 77, 28, 77, 22, 83]
@@ -96,7 +129,7 @@ AT.extend([40, 45, 30, 50, 22, 49, 17, 43, 20, 36, 34, 24, 39, 17, 44, 9, 50, 17
 egri(AT, 58, 19, 75, 27, 77, 46)
 egri(AT, 77, 46, 79, 60, 73, 70)
 
-void tasCiz(int p, x, y) {
+void tasCiz(cv, int p, x, y, boy) {
     if (p == 0) { return }
     dolgu = "#f9f9f9"
     hat = "#3d3a37"
@@ -107,60 +140,175 @@ void tasCiz(int p, x, y) {
         ic = "#a8a5a3"
     }
     int t = abs(p)
-    g = yerlestir(TABAN, x + S * 0.015, y + S * 0.02)
-    tahtaC.polygon(g, "#00000030")
-    sekil(TABAN, x, y, dolgu, hat)
+    if (boy > 40) {
+        g = yerlestir(TABAN, x + boy * 0.015, y + boy * 0.02, boy)
+        cv.polygon(g, "#00000030")
+    }
+    sekil(cv, TABAN, x, y, boy, dolgu, hat)
     if (t == 1) {
-        sekil(PIYON, x, y, dolgu, hat)
-        kutu(36, 46, 64, 53, x, y, dolgu, hat)
-        top(50, 33, 13, x, y, dolgu, hat)
+        sekil(cv, PIYON, x, y, boy, dolgu, hat)
+        kutu(cv, 36, 46, 64, 53, x, y, boy, dolgu, hat)
+        top(cv, 50, 33, 13, x, y, boy, dolgu, hat)
     }
     if (t == 4) {
-        kutu(28, 70, 72, 78, x, y, dolgu, hat)
-        sekil(KALE, x, y, dolgu, hat)
-        sekil(KALEUST, x, y, dolgu, hat)
-        cizgi(31, 43, 69, 43, x, y, hat)
+        kutu(cv, 28, 70, 72, 78, x, y, boy, dolgu, hat)
+        sekil(cv, KALE, x, y, boy, dolgu, hat)
+        sekil(cv, KALEUST, x, y, boy, dolgu, hat)
+        cizgi(cv, 31, 43, 69, 43, x, y, boy, hat)
     }
     if (t == 3) {
-        kutu(30, 71, 70, 78, x, y, dolgu, hat)
-        sekil(FILGOVDE, x, y, dolgu, hat)
-        top(50, 14, 5, x, y, dolgu, hat)
-        sekil(FILBAS, x, y, dolgu, hat)
-        kutu(36, 45, 64, 51, x, y, dolgu, hat)
-        cizgi(53, 26, 58, 37, x, y, ic)
+        kutu(cv, 30, 71, 70, 78, x, y, boy, dolgu, hat)
+        sekil(cv, FILGOVDE, x, y, boy, dolgu, hat)
+        top(cv, 50, 14, 5, x, y, boy, dolgu, hat)
+        sekil(cv, FILBAS, x, y, boy, dolgu, hat)
+        kutu(cv, 36, 45, 64, 51, x, y, boy, dolgu, hat)
+        cizgi(cv, 53, 26, 58, 37, x, y, boy, ic)
     }
     if (t == 5) {
-        kutu(28, 70, 72, 78, x, y, dolgu, hat)
-        sekil(VEZIR, x, y, dolgu, hat)
-        top(20, 31, 5, x, y, dolgu, hat)
-        top(35, 23, 5, x, y, dolgu, hat)
-        top(50, 19, 5, x, y, dolgu, hat)
-        top(65, 23, 5, x, y, dolgu, hat)
-        top(80, 31, 5, x, y, dolgu, hat)
-        cizgi(29, 62, 71, 62, x, y, ic)
+        kutu(cv, 28, 70, 72, 78, x, y, boy, dolgu, hat)
+        sekil(cv, VEZIR, x, y, boy, dolgu, hat)
+        top(cv, 20, 31, 5, x, y, boy, dolgu, hat)
+        top(cv, 35, 23, 5, x, y, boy, dolgu, hat)
+        top(cv, 50, 19, 5, x, y, boy, dolgu, hat)
+        top(cv, 65, 23, 5, x, y, boy, dolgu, hat)
+        top(cv, 80, 31, 5, x, y, boy, dolgu, hat)
+        cizgi(cv, 29, 62, 71, 62, x, y, boy, ic)
     }
     if (t == 6) {
-        sekil(HAC, x, y, dolgu, hat)
-        kutu(28, 70, 72, 78, x, y, dolgu, hat)
-        sekil(SAH, x, y, dolgu, hat)
-        kutu(38, 33, 62, 41, x, y, dolgu, hat)
-        cizgi(29, 62, 71, 62, x, y, ic)
+        sekil(cv, HAC, x, y, boy, dolgu, hat)
+        kutu(cv, 28, 70, 72, 78, x, y, boy, dolgu, hat)
+        sekil(cv, SAH, x, y, boy, dolgu, hat)
+        kutu(cv, 38, 33, 62, 41, x, y, boy, dolgu, hat)
+        cizgi(cv, 29, 62, 71, 62, x, y, boy, ic)
     }
     if (t == 2) {
-        kutu(28, 70, 74, 78, x, y, dolgu, hat)
-        sekil(AT, x, y, dolgu, hat)
-        k = S / 100.0
-        tahtaC.circle(x + 35 * k, y + 32 * k, S * 0.03, ic)
-        cizgi(62, 24, 70, 40, x, y, ic)
+        kutu(cv, 28, 70, 74, 78, x, y, boy, dolgu, hat)
+        sekil(cv, AT, x, y, boy, dolgu, hat)
+        k = boy / 100.0
+        cv.circle(x + 35 * k, y + 32 * k, boy * 0.03, ic)
+        cizgi(cv, 62, 24, 70, 40, x, y, boy, ic)
     }
+}
+
+// ---------- yardımcılar ----------
+
+// tahta karesi <-> ekrandaki yer (tahta çevrilince ters döner)
+bool ters() {
+    bool t = oyun.renk == -1
+    if (oyun.cevir) { t = !t }
+    return t
+}
+
+int ekran(int i) {
+    if (ters()) { return 63 - i }
+    return i
+}
+
+int mouseKare() {
+    mx = oyun.mx - BX
+    my = oyun.my - BY
+    if (mx < 0 || my < 0) { return -1 }
+    int c = int(mx / S)
+    int r = int(my / S)
+    if (c > 7 || r > 7) { return -1 }
+    return ekran(r * 8 + c)
+}
+
+string kareAdi(int i) { return "abcdefgh"[i % 8] + string(8 - i / 8) }
+
+int malzeme(ints b, int taraf) {
+    int s = 0
+    for (int i = 0; i < 64; i++) {
+        int p = b[i] * taraf
+        if (p == 1) { s += 1 }
+        if (p == 2 || p == 3) { s += 3 }
+        if (p == 4) { s += 5 }
+        if (p == 5) { s += 9 }
+    }
+    return s
+}
+
+// hamlenin satranç yazısı (SAN): e4, Nf3, exd5, O-O, e8=Q+, Qh7#
+string san(ints b, int m) {
+    int f = m % 64
+    int t = (m / 64) % 64
+    int terfi = m / 4096
+    int p = abs(b[f])
+    s = ""
+    if (p == 6 && (t - f == 2 || f - t == 2)) {
+        s = "O-O"
+        if (f - t == 2) { s = "O-O-O" }
+    } else {
+        bool alma = b[t] != 0 || (p == 1 && t == b[68])
+        if (p == 1) {
+            if (alma) { s = "abcdefgh"[f % 8] }
+        } else {
+            s = "  NBRQK"[p]
+            ml = ints(256)
+            int n = yasal(b, ml)
+            bool baska = false
+            bool aynisutun = false
+            bool aynisatir = false
+            for (int j = 1; j <= n; j++) {
+                int f2 = ml[j] % 64
+                if (f2 != f && (ml[j] / 64) % 64 == t && abs(b[f2]) == p) {
+                    baska = true
+                    if (f2 % 8 == f % 8) { aynisutun = true }
+                    if (f2 / 8 == f / 8) { aynisatir = true }
+                }
+            }
+            if (baska) {
+                if (!aynisutun) { s = s + "abcdefgh"[f % 8] }
+                elif (!aynisatir) { s = s + string(8 - f / 8) }
+                else { s = s + kareAdi(f) }
+            }
+        }
+        if (alma) { s = s + "x" }
+        s = s + kareAdi(t)
+        if (terfi > 0) { s = s + "=" + "  NBRQ"[terfi] }
+    }
+    nb = copy(b)
+    oyna(nb, m)
+    if (sahta(nb, nb[69]) == 1) {
+        ml2 = ints(256)
+        if (yasal(nb, ml2) == 0) { s = s + "#" } else { s = s + "+" }
+    }
+    return s
+}
+
+SES = ""
+if (f.exists("/System/Library/Sounds/Pop.aiff")) { SES = "mac" }
+void ses(ad) {
+    if (SES == "mac") { system.exec("afplay /System/Library/Sounds/" + ad + ".aiff >/dev/null 2>&1 &", false) }
+}
+
+int derinlik() {
+    z = zorluk.get()
+    if (z == "Kolay") { return 2 }
+    if (z == "Zor") { return 5 }
+    return 4
 }
 
 // ---------- tahta ----------
 
-// tahta karesi <-> ekrandaki yer (siyahla oynarken tahta döner)
-int ekran(int i) {
-    if (oyun.renk == 1) { return i }
-    return 63 - i
+void ok(int f, int t, renk) {
+    int e1 = ekran(f)
+    int e2 = ekran(t)
+    x1 = (e1 % 8) * S + S / 2.0
+    y1 = (e1 / 8) * S + S / 2.0
+    x2 = (e2 % 8) * S + S / 2.0
+    y2 = (e2 / 8) * S + S / 2.0
+    dx = x2 - x1
+    dy = y2 - y1
+    u = sqrt(dx * dx + dy * dy)
+    ux = dx / u
+    uy = dy / u
+    bas = S * 0.38
+    gen = S * 0.22
+    bx = x2 - ux * bas
+    by = y2 - uy * bas
+    tahtaC.line(x1 + ux * S * 0.25, y1 + uy * S * 0.25, bx, by, renk, S * 0.17)
+    tahtaC.polygon([x2, y2, bx - uy * gen, by + ux * gen, bx + uy * gen, by - ux * gen], renk)
 }
 
 void ciz() {
@@ -168,6 +316,14 @@ void ciz() {
     tahtaC.clear()
     int sahk = -1
     if (sahta(b, b[69]) == 1) { sahk = sahkare(b, b[69]) }
+    int uzerinde = -1
+    if (oyun.surukle >= 0) { uzerinde = mouseKare() }
+    satir = "87654321"
+    sutun = "abcdefgh"
+    if (ters()) {
+        satir = "12345678"
+        sutun = "hgfedcba"
+    }
     for (int i = 0; i < 64; i++) {
         int e = ekran(i)
         int r = e / 8
@@ -185,19 +341,15 @@ void ciz() {
             if (acik) { renk = "#f5f682" } else { renk = "#b9ca43" }
         }
         tahtaC.rect(x, y, S, S, renk)
+        if (i == uzerinde) { tahtaC.lines([x + 2, y + 2, x + S - 2, y + 2, x + S - 2, y + S - 2, x + 2, y + S - 2], "#ffffffb0", S * 0.06, true) }
         if (i == sahk) {
             tahtaC.circle(x + S / 2, y + S / 2, S * 0.48, "#e5484d90")
             tahtaC.circle(x + S / 2, y + S / 2, S * 0.36, "#e5484dc0")
         }
-        satir = "87654321"
-        sutun = "abcdefgh"
-        if (oyun.renk == -1) {
-            satir = "12345678"
-            sutun = "hgfedcba"
-        }
         if (c == 0) { tahtaC.write(satir[r], x + 4, y + 3, yazi, S * 0.17, true) }
         if (r == 7) { tahtaC.write(sutun[c], x + S - 4, y + S - S * 0.26, yazi, S * 0.17, true, "right") }
-        tasCiz(b[i], x, y)
+        bool gizli = i == oyun.surukle || (oyun.anim && i == oyun.anim_t)
+        if (!gizli) { tasCiz(tahtaC, b[i], x, y, S) }
         if (oyun.hedef.count(i) > 0) {
             if (b[i] != 0) {
                 tahtaC.ring(x + S / 2, y + S / 2, S * 0.47, S * 0.09, "#00000026")
@@ -206,66 +358,364 @@ void ciz() {
             }
         }
     }
+    if (oyun.ipucu >= 0) { ok(oyun.ipucu % 64, (oyun.ipucu / 64) % 64, "#ffaa00d0") }
+    // kayan taş
+    if (oyun.anim) {
+        float t = (__media_now() - oyun.anim_t0) / ANIM
+        if (t > 1.0) { t = 1.0 }
+        a = zgraphics.ease("quad", "out", t)
+        int e1 = ekran(oyun.anim_f)
+        int e2 = ekran(oyun.anim_t)
+        x = (e1 % 8 + (e2 % 8 - e1 % 8) * a) * S
+        y = (e1 / 8 + (e2 / 8 - e1 / 8) * a) * S
+        tasCiz(tahtaC, oyun.anim_p, x, y, S)
+    }
+    // sürüklenen taş fareyi izler
+    if (oyun.surukle >= 0) {
+        tasCiz(tahtaC, b[oyun.surukle], oyun.mx - BX - S / 2, oyun.my - BY - S / 2, S)
+    }
+    terfiCiz()
+    if (oyun.kart) {
+        tahtaC.rect(S * 4 - 154, S * 4 - 96, 308, 176, "#00000060", 14)
+        tahtaC.rect(S * 4 - 150, S * 4 - 100, 300, 170, "#262421", 12)
+        tahtaC.write(oyun.baslik, S * 4, S * 4 - 82, "#ffffff", 26, true, "center")
+        tahtaC.write(oyun.altyazi, S * 4, S * 4 - 42, "#bababa", 15, false, "center")
+    }
 }
 
-void durumYaz() {
+void terfiCiz() {
+    if (oyun.tt < 0) { return }
+    int e = ekran(oyun.tt)
+    int c = e % 8
+    int r = e / 8
+    int yon = 1
+    if (r == 7) { yon = -1 }
+    tahtaC.rect(0, 0, S * 8, S * 8, "#00000060")
+    taslar = [5, 2, 4, 3]
+    for (int k = 0; k < 4; k++) {
+        y = (r + k * yon) * S
+        tahtaC.rect(c * S, y, S, S, "#ffffff")
+        tahtaC.circle(c * S + S / 2, y + S / 2, S * 0.46, "#e6e6e6")
+        tasCiz(tahtaC, taslar[k] * oyun.renk, c * S, y, S)
+    }
+}
+
+// ---------- oyuncu çubukları, değerlendirme, panel ----------
+
+void barCiz(cv, int taraf) {
+    cv.clear()
     b = oyun.tahta
-    ml = ints(256)
-    int n = yasal(b, ml)
-    bool benim = b[69] == oyun.renk
-    if (n == 0) {
-        oyun.bitti = true
-        if (sahta(b, b[69]) == 1) {
-            if (benim) { durum.set_text("Şah mat! Bot kazandı.") } else { durum.set_text("Şah mat! Sen kazandın.") }
-        } else {
-            durum.set_text("Pat, berabere.")
+    bool ben = taraf == oyun.renk
+    av = "#5d5a57"
+    isim = "ZL Bot (" + zorluk.get() + ")"
+    if (ben) {
+        av = "#81b64c"
+        isim = "Sen"
+    }
+    cv.rect(0, 2, 40, 40, av, 4)
+    tasCiz(cv, 6 * taraf, 2, 4, 36)
+    cv.write(isim, 50, 2, "#ffffff", 15, true)
+    // aldığı taşlar
+    ilk = [0, 8, 2, 2, 2, 1]
+    x = 50.0
+    for (t in [1, 2, 3, 4, 5]) {
+        int kalan = 0
+        for (int i = 0; i < 64; i++) {
+            if (b[i] == -taraf * t) { kalan += 1 }
         }
-        return
+        int alinan = ilk[t] - kalan
+        for (int j = 0; j < alinan; j++) {
+            tasCiz(cv, -taraf * t, x, 20, 22)
+            x = x + 8
+        }
+        if (alinan > 0) { x = x + 14 }
     }
-    if (benim) {
-        if (sahta(b, b[69]) == 1) { durum.set_text("Şah! Sıra sende.") } else { durum.set_text("Sıra sende.") }
+    int fark = malzeme(b, taraf) - malzeme(b, -taraf)
+    if (fark > 0) { cv.write("+" + string(fark), x + 2, 24, "#bababa", 12, true) }
+    if (b[69] == taraf && !oyun.bitti) {
+        yazi = "Düşünüyor..."
+        if (ben) { yazi = "Sıra sende" }
+        cv.rect(S * 8 - 120, 6, 120, 32, "#ffffff", 4)
+        cv.write(yazi, S * 8 - 60, 14, "#262421", 14, true, "center")
+    }
+}
+
+void evalCiz() {
+    evalC.clear()
+    h = S * 8.0
+    float fr = 0.5
+    v = oyun.eval
+    yazi = string(floor(abs(v) / 10.0) / 10.0)
+    if (v > 50000) {
+        fr = 1.0
+        yazi = "M"
+    } elif (v < -50000) {
+        fr = 0.0
+        yazi = "M"
     } else {
-        durum.set_text("Bot düşünüyor...")
+        fr = 1.0 / (1.0 + exp(0.0 - float(v) / 400.0))
+        if (fr < 0.05) { fr = 0.05 }
+        if (fr > 0.95) { fr = 0.95 }
     }
+    if (oyun.sonuc == "1-0") { fr = 1.0 }
+    if (oyun.sonuc == "0-1") { fr = 0.0 }
+    if (oyun.sonuc == "1/2-1/2") {
+        fr = 0.5
+        yazi = "½"
+    }
+    evalC.rect(0, 0, EVW, h, "#403d39", 3)
+    wh = fr * h
+    bool beyazAlt = !ters()
+    if (beyazAlt) { evalC.rect(0, h - wh, EVW, wh, "#f1f1f1", 3) }
+    else { evalC.rect(0, 0, EVW, wh, "#f1f1f1", 3) }
+    // yazı öndeki tarafın ucunda
+    bool beyazOnde = fr >= 0.5
+    if (beyazOnde == beyazAlt) { evalC.write(yazi, EVW / 2, h - 16, "#403d39", 9, true, "center") }
+    else { evalC.write(yazi, EVW / 2, 4, "#f1f1f1", 9, true, "center") }
 }
 
-void oynat(int m) {
-    oyna(oyun.tahta, m)
-    oyun.son = [m % 64, (m / 64) % 64]
-    oyun.secili = -1
-    oyun.hedef = []
-    durumYaz()
-    ciz()
-}
-
-void tikla(int i) {
+string durumYazi() {
     b = oyun.tahta
-    if (oyun.bitti || oyun.botsira || b[69] != oyun.renk) { return }
-    if (oyun.secili >= 0 && oyun.hedef.count(i) > 0) {
-        ml = ints(256)
-        int n = yasal(b, ml)
-        for (int j = 1; j <= n; j++) {
-            int m = ml[j]
-            if (m % 64 == oyun.secili && (m / 64) % 64 == i) {
-                oynat(m)
-                oyun.botsira = !oyun.bitti
-                return
+    if (oyun.bitti) { return oyun.baslik + "  " + oyun.sonuc }
+    if (b[69] != oyun.renk) { return "Bot düşünüyor..." }
+    if (oyun.tt >= 0) { return "Terfi: bir taş seç" }
+    if (sahta(b, b[69]) == 1) { return "Şah! Sıra sende." }
+    return "Sıra sende."
+}
+
+void panelCiz() {
+    p = panelC
+    p.clear()
+    p.rect(0, 0, PW, PH, "#262421", 8)
+    p.write("ZL Satranç", 16, 12, "#ffffff", 20, true)
+    p.write("Bota karşı oyna", 16, 38, "#8b8987", 13)
+    p.rect(0, LY - 6, PW, LB - LY + 6, "#211f1c")
+    h = oyun.hamleler
+    int n = len(h)
+    int satirlar = (n + 1) / 2
+    int gor = (LB - LY) / 26
+    if (oyun.sonuc != "") { gor = gor - 1 }
+    int bas = satirlar - gor
+    if (bas < 0) { bas = 0 }
+    for (int s = bas; s < satirlar; s++) {
+        y = LY + (s - bas) * 26
+        if (s % 2 == 1) { p.rect(0, y, PW, 26, "#2a2825") }
+        p.write(string(s + 1) + ".", 14, y + 5, "#8b8987", 14)
+        for (int k = 0; k < 2; k++) {
+            int j = s * 2 + k
+            if (j < n) {
+                xx = 60 + k * 110
+                if (j == n - 1) {
+                    p.rect(xx - 6, y + 2, 84, 22, "#4b4845", 4)
+                    p.write(h[j], xx, y + 5, "#ffffff", 14, true)
+                } else {
+                    p.write(h[j], xx, y + 5, "#d0cfce", 14)
+                }
             }
         }
     }
-    bool ayni = i == oyun.secili
+    if (oyun.sonuc != "") {
+        y = LY + (satirlar - bas) * 26
+        p.write(oyun.sonuc, PW / 2, y + 5, "#ffffff", 14, true, "center")
+    }
+    renk = "#ffffff"
+    if (oyun.bitti) { renk = "#81b64c" }
+    p.write(durumYazi(), 16, LB + 12, renk, 15, true)
+}
+
+void hepsiniCiz() {
+    ciz()
+    alt = 1
+    if (ters()) { alt = -1 }
+    barCiz(altC, alt)
+    barCiz(ustC, -alt)
+    evalCiz()
+    panelCiz()
+}
+
+// ---------- oyun ----------
+
+void degerlendir() {
+    b = oyun.tahta
+    nb = copy(b)
+    int v = ara(nb, 2, -1000000, 1000000)
+    oyun.eval = v * b[69]
+}
+
+void sonKontrol() {
+    b = oyun.tahta
+    ml = ints(256)
+    int n = yasal(b, ml)
+    int tasSayisi = 0
+    for (int i = 0; i < 64; i++) {
+        if (b[i] != 0 && abs(b[i]) != 6) { tasSayisi += 1 }
+    }
+    if (n > 0 && tasSayisi > 0) { return }
+    oyun.bitti = true
+    if (n == 0 && sahta(b, b[69]) == 1) {
+        int kazanan = -b[69]
+        oyun.sonuc = "0-1"
+        if (kazanan == 1) { oyun.sonuc = "1-0" }
+        oyun.baslik = "Şah mat!"
+        if (kazanan == oyun.renk) { oyun.altyazi = "Sen kazandın" } else { oyun.altyazi = "Bot kazandı" }
+    } else {
+        oyun.sonuc = "1/2-1/2"
+        oyun.baslik = "Berabere"
+        if (n == 0) { oyun.altyazi = "Pat" } else { oyun.altyazi = "Yetersiz malzeme" }
+    }
+    oyunBitti()
+}
+
+void oyunBitti() {
+    oyun.kart = true
     oyun.secili = -1
     oyun.hedef = []
-    if (!ayni && b[i] * oyun.renk > 0) {
-        oyun.secili = i
-        ml = ints(256)
-        int n = yasal(b, ml)
-        for (int j = 1; j <= n; j++) {
-            if (ml[j] % 64 == i) { oyun.hedef.add((ml[j] / 64) % 64) }
+    kartBtn.show()
+    ses("Glass")
+}
+
+void oynat(int m, bool kay) {
+    b = oyun.tahta
+    int f = m % 64
+    int t = (m / 64) % 64
+    bool alma = b[t] != 0 || (abs(b[f]) == 1 && t == b[68])
+    s = san(b, m)
+    oyun.gecmis.add(copy(b))
+    oyun.kodlar.add(m)
+    oyun.hamleler.add(s)
+    oyun.anim = kay
+    oyun.anim_p = b[f]
+    if (m / 4096 > 0) { oyun.anim_p = (m / 4096) * sgn(b[f]) }
+    oyun.anim_f = f
+    oyun.anim_t = t
+    oyun.anim_t0 = __media_now()
+    oyna(b, m)
+    oyun.son = [f, t]
+    oyun.secili = -1
+    oyun.hedef = []
+    oyun.ipucu = -1
+    degerlendir()
+    sonKontrol()
+    if (!oyun.bitti) {
+        if (__re_test(s, "[+#]$")) { ses("Ping") }
+        elif (alma) { ses("Tink") }
+        else { ses("Pop") }
+    }
+    hepsiniCiz()
+}
+
+// f'den t'ye oyna (terfiyse seçici açılır)
+bool hamleYap(int f, int t, bool kay) {
+    b = oyun.tahta
+    ml = ints(256)
+    int n = yasal(b, ml)
+    int bulunan = -1
+    int kac = 0
+    for (int j = 1; j <= n; j++) {
+        if (ml[j] % 64 == f && (ml[j] / 64) % 64 == t) {
+            kac += 1
+            bulunan = ml[j]
         }
+    }
+    if (kac == 0) { return false }
+    if (kac > 1) {
+        oyun.tf = f
+        oyun.tt = t
+        oyun.secili = -1
+        oyun.hedef = []
+        hepsiniCiz()
+        return true
+    }
+    oynat(bulunan, kay)
+    oyun.botsira = !oyun.bitti
+    return true
+}
+
+void terfiSec(int sq) {
+    int e = ekran(oyun.tt)
+    int c = e % 8
+    int r = e / 8
+    int yon = 1
+    if (r == 7) { yon = -1 }
+    int es = ekran(sq)
+    int f0 = oyun.tf
+    int t0 = oyun.tt
+    oyun.tf = -1
+    oyun.tt = -1
+    if (es % 8 == c) {
+        int k = (es / 8 - r) * yon
+        if (k >= 0 && k < 4) {
+            taslar = [5, 2, 4, 3]
+            int m = f0 + t0 * 64 + taslar[k] * 4096
+            oynat(m, false)
+            oyun.botsira = !oyun.bitti
+            return
+        }
+    }
+    hepsiniCiz()
+}
+
+void sec(int sq) {
+    b = oyun.tahta
+    oyun.secili = sq
+    oyun.hedef = []
+    ml = ints(256)
+    int n = yasal(b, ml)
+    for (int j = 1; j <= n; j++) {
+        if (ml[j] % 64 == sq) {
+            int t = (ml[j] / 64) % 64
+            if (oyun.hedef.count(t) == 0) { oyun.hedef.add(t) }
+        }
+    }
+}
+
+void basildi() {
+    int sq = mouseKare()
+    if (sq < 0) { return }
+    b = oyun.tahta
+    if (oyun.kart) {
+        oyun.kart = false
+        kartBtn.hide()
+        ciz()
+        return
+    }
+    if (oyun.tt >= 0) {
+        terfiSec(sq)
+        return
+    }
+    if (oyun.bitti || oyun.anim || oyun.botsira || b[69] != oyun.renk) { return }
+    if (oyun.secili >= 0 && oyun.hedef.count(sq) > 0) {
+        hamleYap(oyun.secili, sq, true)
+        return
+    }
+    if (b[sq] * oyun.renk > 0) {
+        oyun.ilkSecim = sq != oyun.secili
+        sec(sq)
+        oyun.surukle = sq
+    } else {
+        oyun.secili = -1
+        oyun.hedef = []
     }
     ciz()
 }
+
+void birakildi() {
+    if (oyun.surukle < 0) { return }
+    int f0 = oyun.surukle
+    oyun.surukle = -1
+    int sq = mouseKare()
+    if (sq >= 0 && sq != f0 && oyun.hedef.count(sq) > 0) {
+        hamleYap(f0, sq, false)
+        return
+    }
+    if (sq == f0 && !oyun.ilkSecim) {
+        oyun.secili = -1
+        oyun.hedef = []
+    }
+    ciz()
+}
+
+// ---------- düğmeler ----------
 
 void yeniOyun() {
     oyun.tahta = yeniTahta()
@@ -273,48 +723,146 @@ void yeniOyun() {
     oyun.hedef = []
     oyun.son = []
     oyun.bitti = false
+    oyun.gecmis = []
+    oyun.kodlar = []
+    oyun.hamleler = []
+    oyun.sonuc = ""
+    oyun.kart = false
+    oyun.ipucu = -1
+    oyun.tf = -1
+    oyun.tt = -1
+    oyun.anim = false
+    oyun.eval = 0
     oyun.renk = 1
     if (renkSec.get() == "Siyah") { oyun.renk = -1 }
     oyun.botsira = oyun.renk == -1
-    durumYaz()
-    ciz()
+    kartBtn.hide()
+    ses("Pop")
+    hepsiniCiz()
 }
 
 void renkDegisti(secim) { yeniOyun() }
+void zorlukDegisti(secim) { hepsiniCiz() }
 
-int derinlik() {
-    z = zorluk.get()
-    if (z == "Kolay") { return 2 }
-    if (z == "Zor") { return 5 }
-    return 4
+void geriAl() {
+    if (oyun.anim || len(oyun.gecmis) == 0) { return }
+    oyun.tahta = oyun.gecmis.pop()
+    oyun.kodlar.pop()
+    oyun.hamleler.pop()
+    if (oyun.tahta[69] != oyun.renk && len(oyun.gecmis) > 0) {
+        oyun.tahta = oyun.gecmis.pop()
+        oyun.kodlar.pop()
+        oyun.hamleler.pop()
+    }
+    oyun.son = []
+    int n = len(oyun.kodlar)
+    if (n > 0) {
+        int m = oyun.kodlar[n - 1]
+        oyun.son = [m % 64, (m / 64) % 64]
+    }
+    oyun.bitti = false
+    oyun.sonuc = ""
+    oyun.kart = false
+    oyun.secili = -1
+    oyun.hedef = []
+    oyun.ipucu = -1
+    oyun.tf = -1
+    oyun.tt = -1
+    kartBtn.hide()
+    oyun.botsira = oyun.tahta[69] != oyun.renk
+    degerlendir()
+    hepsiniCiz()
 }
 
+void cevir() {
+    oyun.cevir = !oyun.cevir
+    hepsiniCiz()
+}
+
+void ipucu() {
+    b = oyun.tahta
+    if (oyun.bitti || oyun.botsira || b[69] != oyun.renk) { return }
+    oyun.ipucu = enIyi(b, derinlik())
+    ciz()
+}
+
+void teslim() {
+    if (oyun.bitti || len(oyun.hamleler) == 0) { return }
+    oyun.bitti = true
+    oyun.botsira = false
+    oyun.sonuc = "1-0"
+    if (oyun.renk == 1) { oyun.sonuc = "0-1" }
+    oyun.baslik = "Teslim oldun"
+    oyun.altyazi = "Bot kazandı"
+    oyunBitti()
+    hepsiniCiz()
+}
+
+void dugme(d, ana) {
+    d.radius(6)
+    d.font(15, true)
+    if (ana) {
+        d.color("#81b64c")
+        d.hover_color("#a3d160")
+        d.text_color("#ffffff")
+    } else {
+        d.color("#3c3a37")
+        d.hover_color("#4b4845")
+        d.text_color("#e0dfde")
+    }
+}
+
+// ---------- pencere ----------
+
 oyun = Oyun()
-app = zgraphics.App(BX * 2 + S * 8, BY + S * 8 + 56, "ZL Satranç")
+app = zgraphics.App(PX + PW + PAD, PAD + PH + PAD, "ZL Satranç")
 app.theme("dark", "green")
 app.bg("#302e2b")
-baslik = app.label("ZL Satranç", BX, 16)
-baslik.font(22, true)
-app.button("Yeni oyun", BX + S * 8 - 380, 16, yeniOyun, 110)
-renkSec = app.optionmenu(["Beyaz", "Siyah"], BX + S * 8 - 260, 16, 120, renkDegisti)
-zorluk = app.optionmenu(["Kolay", "Orta", "Zor"], BX + S * 8 - 130, 16, 130)
-zorluk.set("Orta")
+ustC = app.canvas(BX, PAD, S * 8, BAR)
+evalC = app.canvas(PAD, BY, EVW, S * 8)
 tahtaC = app.canvas(BX, BY, S * 8, S * 8)
-durum = app.label("Sıra sende.", BX, BY + S * 8 + 14, 400)
-durum.font(16)
-ciz()
+altC = app.canvas(BX, BY + S * 8 + 6, S * 8, BAR)
+panelC = app.canvas(PX, PAD, PW, PH)
 
+renkSec = app.optionmenu(["Beyaz", "Siyah"], PX + 16, PAD + 58, 128, renkDegisti)
+zorluk = app.optionmenu(["Kolay", "Orta", "Zor"], PX + 156, PAD + 58, 128, zorlukDegisti)
+zorluk.set("Orta")
+
+bw = (PW - 32 - 16) / 3
+dugme(app.button("Geri al", PX + 16, PAD + LB + 44, geriAl, bw, 38), false)
+dugme(app.button("Çevir", PX + 16 + bw + 8, PAD + LB + 44, cevir, bw, 38), false)
+dugme(app.button("İpucu", PX + 16 + (bw + 8) * 2, PAD + LB + 44, ipucu, bw, 38), false)
+dugme(app.button("Yeni oyun", PX + 16, PAD + LB + 92, yeniOyun, PW - 32 - 110, 44), true)
+dugme(app.button("Teslim ol", PX + PW - 16 - 102, PAD + LB + 92, teslim, 102, 44), false)
+kartBtn = app.button("Yeni oyun", BX + S * 4 - 110, BY + S * 4 + 10, yeniOyun, 220, 46)
+dugme(kartBtn, true)
+kartBtn.hide()
+
+hepsiniCiz()
+
+float sonx = 0.0
+float sony = 0.0
 while (app.update()) {
-    if (tahtaC.clicked()) {
-        k = tahtaC.click_pos()
-        int c = int(k[0] / S)
-        int r = int(k[1] / S)
-        if (c >= 0 && c < 8 && r >= 0 && r < 8) { tikla(ekran(r * 8 + c)) }
-    }
-    if (oyun.botsira) {
+    fare = app.mouse()
+    oyun.mx = fare[0]
+    oyun.my = fare[1]
+    bool bas = tahtaC.pressed()
+    tahtaC.clicked()
+    if (bas && !oyun.basili) { basildi() }
+    elif (!bas && oyun.basili) { birakildi() }
+    elif (bas && oyun.surukle >= 0 && (oyun.mx != sonx || oyun.my != sony)) { ciz() }
+    oyun.basili = bas
+    sonx = oyun.mx
+    sony = oyun.my
+    if (oyun.anim) {
+        if (__media_now() - oyun.anim_t0 >= ANIM) { oyun.anim = false }
+        ciz()
+    } elif (oyun.botsira) {
+        hepsiniCiz()
+        app.update()
         app.update()
         int m = enIyi(oyun.tahta, derinlik())
         oyun.botsira = false
-        if (m >= 0) { oynat(m) }
+        if (m >= 0 && !oyun.bitti) { oynat(m, true) }
     }
 }

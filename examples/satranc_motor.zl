@@ -97,6 +97,14 @@ void ekle(ints ml, int f, int t, int terfi) {
     ml[0] = n + 1
 }
 
+// terfi: vezir, at, kale, fil
+void terfiEkle(ints ml, int f, int t) {
+    ekle(ml, f, t, 5)
+    ekle(ml, f, t, 2)
+    ekle(ml, f, t, 4)
+    ekle(ml, f, t, 3)
+}
+
 // sıradaki tarafın kurallara uygun olabilecek hamleleri (şah kontrolü hariç)
 void uret(ints b, ints ml) {
     ml[0] = 0
@@ -111,7 +119,7 @@ void uret(ints b, ints ml) {
                 int son = 0
                 if (nr == 0 || nr == 7) { son = 1 }
                 if (iceride(nr, c) == 1 && b[nr * 8 + c] == 0) {
-                    if (son == 1) { ekle(ml, sq, nr * 8 + c, 5) } else { ekle(ml, sq, nr * 8 + c, 0) }
+                    if (son == 1) { terfiEkle(ml, sq, nr * 8 + c) } else { ekle(ml, sq, nr * 8 + c, 0) }
                     int bas = 6
                     if (taraf < 0) { bas = 1 }
                     int nr2 = r - 2 * taraf
@@ -122,7 +130,7 @@ void uret(ints b, ints ml) {
                     if (iceride(nr, nc) == 1) {
                         int t = nr * 8 + nc
                         if (b[t] * taraf < 0 || t == b[68]) {
-                            if (son == 1) { ekle(ml, sq, t, 5) } else { ekle(ml, sq, t, 0) }
+                            if (son == 1) { terfiEkle(ml, sq, t) } else { ekle(ml, sq, t, 0) }
                         }
                     }
                 }
