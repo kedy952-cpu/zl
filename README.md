@@ -77,109 +77,134 @@ Tip: give types to hot code — `float mesafe(float x, float y) { ... }` — str
 - Python: `#import { py:numpy }`, `#import { py:numpy=np }` (other name), `#import { py:os.path }`. A missing module is installed automatically. Then `np.array([1, 2])`, `obj.attribute`, `obj[i]`, `for (x in obj)`, `len(obj)`. Numbers, text, lists and dicts come back as ZL values (dicts as objects: `d.key` or `d["key"]`); everything else stays a Python object you can keep calling. Also `py.eval("expr")`, `py.exec("code")` (runs in Python's __main__, so e.g. Ursina's `update()` can be defined there), `py.set("name", value)` / `py.get("name")` to share values, `py.install("package")`. Named arguments work for Python calls: `ursina.Entity(model="cube", scale=2)`. `zl install NAME` falls back to PyPI when NAME is not a ZL library.
 - C / C++: `#import { c:sqlite3 }` links a library (pkg-config when available), `#import { cpp:helper.cpp }` compiles your own C/C++ file into the program. Call `extern "C"` functions inside `unsafe { }` with `native.name(...)`: up to six arguments, ints, text (as `const char*`) and ints/floats arrays (as pointers); the result is an int.
 
-## url — internet ve repository
+## Built-in library: disk (hard disks, volumes, folders)
+`#import { disk }` — works on macOS and Linux (uses `df`, `du`, `find`; `diskutil` on Mac, `lsblk` on Linux). Paths may start with `~/`. Nothing here writes to a disk; use `f.*` for files.
+
+```zl
+#import { disk }
+disk.show()                               // table of every mounted disk
+for (v in disk.list()) {                  // disk.list(true) also shows system/virtual volumes
+    log(v.name, " ", v.mount, " ", disk.human(v.free), " free of ", disk.human(v.total))
+}
+v = disk.info(".")                        // the disk a file/folder is on: .device .mount .total .used .free .percent .name
+disk.free("/")   disk.total("/")   disk.used("/")   disk.percent("/")   // bytes / percent
+disk.human(123456789)                     // "117.7 MB"
+disk.usage("~/Downloads")                 // size of a folder in bytes (du)
+disk.biggest("~/Downloads", 10)           // 10 largest files: [[bytes, path], ...]
+disk.find("~/Desktop", "*.zl")            // search by name, recursive, case ignored
+disk.walk("examples")                     // every file below a folder (full paths)
+disk.modified("a.txt")                    // last change time (unix seconds)
+disk.home()   disk.desktop()   disk.downloads()   disk.root()   disk.system()
+log(disk.drives())                        // physical disks and partitions
+log(disk.details("disk0"))                // diskutil info / lsblk details
+b = disk.sector("/dev/disk0", 0)          // raw bytes of one sector, READ ONLY, run with sudo
+disk.open("~/Desktop")                    // open in Finder / file manager
+```
+See `examples/disk_ornek.zl`.
+
+## url — internet and repositories
 
 ```zl
 #import { url }
-rep = repo("https://github.com/kullanici/proje")  // klonla / aç (yerel klasör de olur)
-rep.add("dosya.txt")      rep.remove("eski.txt")    rep.save("mesaj")   // commit + push
-rep.write("a.txt", "metin")  rep.read("a.txt")  rep.list()  rep.pull()  rep.history()  rep.info()
+rep = repo("https://github.com/user/project")  // clone / open (a local folder works too)
+rep.add("file.txt")      rep.remove("old.txt")    rep.save("message")   // commit + push
+rep.write("a.txt", "text")  rep.read("a.txt")  rep.list()  rep.pull()  rep.history()  rep.info()
 
-request("https://site.com/veri.csv", "indir/")          // dosya indir
-request("youtube.com", "muzik/sarki.mp3", "lofi")      // sitede ARA, ilk sonucu indir
-request("yt:lofi", "videolar/")                         // kısa yazım  (site:arama)
-request("https://huggingface.co/gpt2", "modeller/")     // bütün model
-request("https://github.com/kisi/proje")                // repository klonla
+request("https://site.com/data.csv", "downloads/")       // download a file
+request("youtube.com", "music/song.mp3", "lofi")        // SEARCH the site, download the first hit
+request("yt:lofi", "videos/")                           // short form  (site:query)
+request("https://huggingface.co/gpt2", "models/")       // a whole model
+request("https://github.com/someone/project")           // clone a repository
 
-sonuc = url.search("huggingface", "turkish")   // youtube, soundcloud, huggingface,
-url.show(sonuc)                                //  hf-datasets, github, wikipedia
-sonuc[0].download("modeller/")
-url.only = "\\.json$"                          // HF: sadece eşleşen dosyalar
+result = url.search("huggingface", "turkish")  // youtube, soundcloud, huggingface,
+url.show(result)                               //  hf-datasets, github, wikipedia
+result[0].download("models/")
+url.only = "\\.json$"                          // HF: only matching files
 
-url.get(link)  url.json(link)  url.post(link, veri)  url.put  url.patch  url.delete
-url.upload(link, "dosya.png")  url.status(link)  url.exists(link)  url.open(link)
-url.header("Authorization: Bearer TOKEN")   url.lang = "tr"   (HF_TOKEN ortam değişkeni)
+url.get(link)  url.json(link)  url.post(link, data)  url.put  url.patch  url.delete
+url.upload(link, "file.png")  url.status(link)  url.exists(link)  url.open(link)
+url.header("Authorization: Bearer TOKEN")   url.lang = "en"   (HF_TOKEN environment variable)
 ```
-YouTube/SoundCloud için `yt-dlp` ilk kullanımda kurulur (brew veya pip).
+For YouTube/SoundCloud, `yt-dlp` is installed on first use (brew or pip).
 
 ## yt — YouTube
 
 ```zl
 #import { yt }
-yt.download("https://www.youtube.com/watch?v=...")   // video indir
-yt.download("lofi hip hop", "videolar/")              // ara, ilk sonucu indir
-yt.audio(link, "muzik/")                              // sadece ses (mp3)
-yt.playlist(link, "liste/")                           // bütün playlist
-yt.quality = 720          yt.subtitles = "tr"         // kalite, altyazı
-yt.show(yt.search("kelime", 5))    yt.info(link)    yt.update()
+yt.download("https://www.youtube.com/watch?v=...")   // download a video
+yt.download("lofi hip hop", "videos/")                // search, download the first hit
+yt.audio(link, "music/")                              // audio only (mp3)
+yt.playlist(link, "playlist/")                        // a whole playlist
+yt.quality = 720          yt.subtitles = "en"         // quality, subtitles
+yt.show(yt.search("words", 5))    yt.info(link)    yt.update()
 ```
+Download only videos you are allowed to (your own, or ones whose license allows it).
 
-## qml { } — QML ile arayüz
+## qml { } — user interfaces with QML
 
 ```zl
-isim = "Ahmet"
+name = "Ahmet"
 qml {
     ApplicationWindow {
         visible: true; width: 400; height: 200
-        Button { text: "Merhaba {{isim}}"; onClicked: console.log("tıklandı") }
+        Button { text: "Hello {{name}}"; onClicked: console.log("clicked") }
     }
 }
-log("pencere kapandı")
+log("window closed")
 ```
-`{{ifade}}` ZL değerini QML'e koyar. `import` yazmazsan QtQuick, Controls ve Layouts kendiliğinden eklenir.
-Gerekli: `brew install qt` (bir kere). Pencere kapanınca program devam eder.
+`{{expression}}` puts a ZL value into the QML. If you write no `import`, QtQuick, Controls and Layouts are added automatically.
+Requires: `brew install qt` (once). The program continues when the window closes.
 
-## Klavye: keypressed / listen / key
+## Keyboard: keypressed / listen / key
 
 ```zl
-listen {                                  // Esc'e basınca biter
-    keypressed("w") { log("ileri") }
-    keypressed("space") { log("zıpla") }
+listen {                                  // ends when Esc is pressed
+    keypressed("w") { log("forward") }
+    keypressed("space") { log("jump") }
     keypressed("q") { break }
-    keypressed() { log("tuş: ", lastkey()) }   // herhangi bir tuş
+    keypressed() { log("key: ", lastkey()) }   // any key
 }
-k = waitkey()       // bir tuşa basılana kadar bekler
-k = key()           // beklemez, basılmadıysa ""
+k = waitkey()       // waits until a key is pressed
+k = key()           // does not wait, "" if nothing was pressed
 wait(1)  wait(200, "ms")  sleep(1)
 ```
-Tuş adları: harfler/rakamlar, "space" "enter" "esc" "tab" "backspace" "up" "down" "left" "right".
+Key names: letters/digits, "space" "enter" "esc" "tab" "backspace" "up" "down" "left" "right".
 
-## Çift tıklayarak çalıştırma
+## Run by double-clicking
 
-`sh install.sh` sonrası bir `.zl` dosyasına çift tıklayınca Terminal'de çalışır.
-- macOS: `~/Applications/ZL.app` kurulur, `.zl` dosyaları ZL logosuyla görünür.
-- Linux: `zl.desktop` ve `text/x-zl` dosya türü kurulur, pencereler X11 köprüsüyle (graphics/bridge_x11.cpp) açılır.
-- Windows: `ZL Kurulum.bat`, `.zl` dosyalarını ZL simgesiyle kaydeder, çift tıklayınca WSL içinde çalıştırır; `zl` komutu da PATH'e eklenir.
+After `sh install.sh`, double-clicking a `.zl` file runs it in Terminal.
+- macOS: `~/Applications/ZL.app` is installed and `.zl` files show the ZL logo.
+- Linux: `zl.desktop` and the `text/x-zl` file type are installed; windows open through the X11 bridge (graphics/bridge_x11.cpp).
+- Windows: `ZL Kurulum.bat` registers `.zl` files with the ZL icon and runs them inside WSL on double-click; the `zl` command is added to PATH too.
 
-## Yazı metotları (Python gibi)
+## String methods (Python style)
 
 ```zl
 "ALİ".lower()   "ali".upper()   "merhaba dünya".title()   "a,b".split(",")   "-".join(["a", "b"])
-"  x ".strip()   "elma".replace("e", "a")   "abc".find("c")   "{} {ad}".format(1, ad="Ali")   "42".zfill(5)
+"  x ".strip()   "elma".replace("e", "a")   "abc".find("c")   "{} {name}".format(1, name="Ali")   "42".zfill(5)
 ```
-Türkçe i/İ kuralları varsayılan; İngilizce için `"istanbul".upper("en")`.
+Turkish i/İ rules are the default; for English use `"istanbul".upper("en")`.
 
-## zgraphics: CustomTkinter gibi arayüz
+## zgraphics: CustomTkinter-style interfaces
 
 ```zl
 #import { zgraphics }
-void gonder() { log("merhaba ", isim.get()) }
-app = zgraphics.App(480, 360, "Uygulama")
+void send() { log("hello ", name.get()) }
+app = zgraphics.App(480, 360, "App")
 app.theme("dark", "blue")
-isim = app.entry(20, 20, 220, "adını yaz")
-app.button("Gönder", 20, 60, gonder)
-app.checkbox("Beni hatırla", 20, 100)
-app.switch("Karanlık mod", 20, 135)
+name = app.entry(20, 20, 220, "type your name")
+app.button("Send", 20, 60, send)
+app.checkbox("Remember me", 20, 100)
+app.switch("Dark mode", 20, 135)
 app.slider(20, 175, 200, 0, 100)
-app.optionmenu(["İstanbul", "Ankara"], 260, 20)
+app.optionmenu(["Istanbul", "Ankara"], 260, 20)
 app.textbox(260, 60, 200, 120)
 app.run()
 ```
-Ayrıca: `label`, `password`, `radio`, `progressbar`, `frame`; her öğede `get()`, `set()`, `clicked()`, `configure(...)`, `hide()`, `color(...)`, `font(...)`.
-`zgraphics.qml { ... }` ile QML de çalıştırılabilir.
+Also: `label`, `password`, `radio`, `progressbar`, `frame`; every widget has `get()`, `set()`, `clicked()`, `configure(...)`, `hide()`, `color(...)`, `font(...)`.
+QML also runs with `zgraphics.qml { ... }`.
 
-## Güven listesi
+## Trust list
 
-Güven listesinde olmayan bir kütüphane (yüklenen ZL kütüphaneleri, `py:`, `c:`, `cpp:`) sadece `unsafe { }` içinde kullanılabilir ve çalışırken sorar: `y` evet, `n` hayır, `t` listeye ekle.
-`zl trust` listeyi gösterir, `zl trust ad` ekler, `zl untrust ad` çıkarır. Liste: `~/.zl/trust.txt`.
-
+A library that is not on the trust list (installed ZL libraries, `py:`, `c:`, `cpp:`) can only be used inside `unsafe { }` and asks when it runs: `y` yes, `n` no, `t` add to the list.
+`zl trust` shows the list, `zl trust name` adds, `zl untrust name` removes. The list: `~/.zl/trust.txt`.

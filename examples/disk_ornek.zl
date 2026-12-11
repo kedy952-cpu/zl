@@ -1,0 +1,20 @@
+#import { disk }
+
+// all mounted disks
+disk.show()
+
+// the disk this program is on
+v = disk.info(".")
+log("this folder is on ", v.mount, ": ", disk.human(v.free), " free of ", disk.human(v.total), " (", v.percent, "% used)")
+
+// folders and files
+log("examples folder: ", disk.human(disk.usage(".")))
+for (x in disk.biggest(".", 5)) { log("  ", disk.human(x[0]), "  ", x[1]) }
+for (p in disk.find(".", "*.zl")) { log("  found: ", p) }
+log("files below this folder: ", len(disk.walk(".")))
+
+// physical disks (diskutil on Mac, lsblk on Linux)
+log(disk.drives())
+
+// raw sector (read only, needs sudo):
+// b = disk.sector("/dev/disk0", 0)   log(b[510], " ", b[511])   // 85 170 = boot signature
