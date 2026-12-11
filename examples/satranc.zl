@@ -18,7 +18,7 @@ BY = PAD + BAR + 6
 PX = BX + S * 8 + 16
 PW = 300
 PH = S * 8 + BAR * 2 + 12
-LY = 100
+LY = 144
 LB = PH - 160
 ACIK = "#ebecd0"
 KOYU = "#779556"
@@ -99,6 +99,12 @@ module Oyun {
         self.mx = 0.0
         self.my = 0.0
         self.kosu = []
+        self.kalan = [300.0, 300.0]   // saat: beyaz, siyah (saniye)
+        self.artis = 0.0              // her hamleden sonra eklenen süre
+        self.sureli = true
+        self.saatAcik = false
+        self.saat0 = 0.0              // sıradaki tarafın saatinin başladığı an
+        self.saatCizim = 0.0
     }
 }
 
@@ -547,6 +553,94 @@ void terfiCiz() {
     }
 }
 
+// ---------- satranç saati ----------
+
+int saatNo(int taraf) {
+    if (taraf == 1) { return 0 }
+    return 1
+}
+
+// tarafın kalan süresi (şu an işleyen dahil)
+float kalanSure(int taraf) {
+    float k = oyun.kalan[saatNo(taraf)]
+    if (oyun.saatAcik && oyun.tahta[69] == taraf) { k = k - (__media_now() - oyun.saat0) }
+    if (k < 0.0) { k = 0.0 }
+    return k
+}
+
+// 185.4 -> "3:05", 12.34 -> "0:12.3"
+string saatYazi(float k) {
+    int sn = int(floor(k))
+    int dk = sn / 60
+    int kal = sn % 60
+    y = string(dk) + ":"
+    if (kal < 10) { y = y + "0" }
+    y = y + string(kal)
+    if (k < 20.0) { y = y + "." + string(int(floor((k - floor(k)) * 10.0))) }
+    return y
+}
+
+// sırası biten tarafın süresini düş, artışı ekle; sonra karşı tarafın saati başlar
+void saatHamle(int taraf) {
+    if (!oyun.sureli) { return }
+    int i = saatNo(taraf)
+    if (oyun.saatAcik) {
+        oyun.kalan[i] = oyun.kalan[i] - (__media_now() - oyun.saat0) + oyun.artis
+        if (oyun.kalan[i] < 0.0) { oyun.kalan[i] = 0.0 }
+    }
+    oyun.saatAcik = true
+    oyun.saat0 = __media_now()
+}
+
+void saatDurdur() {
+    if (oyun.saatAcik) {
+        int i = saatNo(oyun.tahta[69])
+        oyun.kalan[i] = kalanSure(oyun.tahta[69])
+        oyun.saatAcik = false
+    }
+}
+
+// süresi biten taraf kaybeder
+bool sureBittiMi() {
+    if (!oyun.saatAcik || oyun.bitti) { return false }
+    int taraf = oyun.tahta[69]
+    if (kalanSure(taraf) > 0.0) { return false }
+    saatDurdur()
+    oyun.kalan[saatNo(taraf)] = 0.0
+    oyun.bitti = true
+    oyun.botsira = false
+    oyun.tf = -1
+    oyun.tt = -1
+    oyun.sonuc = "1-0"
+    if (taraf == 1) { oyun.sonuc = "0-1" }
+    oyun.baslik = "Süre doldu"
+    if (taraf == oyun.renk) { oyun.altyazi = "Bot kazandı" } else { oyun.altyazi = "Sen kazandın" }
+    oyunBitti()
+    hepsiniCiz()
+    return true
+}
+
+void sureKur() {
+    z = sureSec.get()
+    oyun.sureli = true
+    dk = 5.0
+    oyun.artis = 0.0
+    if (z == "1 dk") { dk = 1.0 }
+    if (z == "3 dk") { dk = 3.0 }
+    if (z == "3 | 2") {
+        dk = 3.0
+        oyun.artis = 2.0
+    }
+    if (z == "10 dk") { dk = 10.0 }
+    if (z == "15 | 10") {
+        dk = 15.0
+        oyun.artis = 10.0
+    }
+    if (z == "Süresiz") { oyun.sureli = false }
+    oyun.kalan = [dk * 60.0, dk * 60.0]
+    oyun.saatAcik = false
+}
+
 // ---------- oyuncu çubukları, değerlendirme, panel ----------
 
 void barCiz(cv, int taraf) {
@@ -579,12 +673,38 @@ void barCiz(cv, int taraf) {
     }
     int fark = malzeme(b, taraf) - malzeme(b, -taraf)
     if (fark > 0) { cv.write("+" + string(fark), x + 2, 24, "#bababa", 12, true) }
-    if (b[69] == taraf && !oyun.bitti) {
-        yazi = "Düşünüyor..."
-        if (ben) { yazi = "Sıra sende" }
-        cv.rect(S * 8 - 120, 6, 120, 32, "#ffffff", 4)
-        cv.write(yazi, S * 8 - 60, 14, "#262421", 14, true, "center")
+    bool sirada = b[69] == taraf && !oyun.bitti
+    if (!oyun.sureli) {
+        if (sirada) {
+            yazi = "Düşünüyor..."
+            if (ben) { yazi = "Sıra sende" }
+            cv.rect(S * 8 - 120, 6, 120, 32, "#ffffff", 4)
+            cv.write(yazi, S * 8 - 60, 14, "#262421", 14, true, "center")
+        }
+        return
     }
+    // saat (chess.com gibi: sıradakinin saati beyaz, az kalınca kırmızı)
+    float k = kalanSure(taraf)
+    zemin = "#262421"
+    yazi = "#8b8987"
+    if (sirada) {
+        zemin = "#ffffff"
+        yazi = "#262421"
+        if (k < 20.0) {
+            zemin = "#e02828"
+            yazi = "#ffffff"
+        }
+    } elif (k < 20.0) { yazi = "#e06060" }
+    if (sirada && !ben) { cv.write("düşünüyor...", S * 8 - 132, 14, "#8b8987", 12, false, "right") }
+    cv.rect(S * 8 - 120, 4, 120, 36, zemin, 4)
+    cv.write(saatYazi(k), S * 8 - 10, 9, yazi, 20, true, "right")
+}
+
+void barlar() {
+    alt = 1
+    if (ters()) { alt = -1 }
+    barCiz(altC, alt)
+    barCiz(ustC, -alt)
 }
 
 void evalCiz() {
@@ -714,6 +834,7 @@ void sonKontrol() {
 }
 
 void oyunBitti() {
+    saatDurdur()
     oyun.kart = true
     oyun.secili = -1
     oyun.hedef = []
@@ -728,6 +849,7 @@ void oynat(int m, bool kay) {
     bool alma = b[t] != 0 || (abs(b[f]) == 1 && t == b[68])
     s = san(b, m)
     once = copy(b)
+    saatHamle(b[69])
     oyun.gecmis.add(copy(b))
     oyun.kodlar.add(m)
     oyun.hamleler.add(s)
@@ -895,6 +1017,7 @@ void yeniOyun() {
     oyun.renk = 1
     if (renkSec.get() == "Siyah") { oyun.renk = -1 }
     oyun.botsira = oyun.renk == -1
+    sureKur()
     kartBtn.hide()
     ses("Pop")
     parcalariKur()
@@ -902,10 +1025,12 @@ void yeniOyun() {
 }
 
 void renkDegisti(secim) { yeniOyun() }
+void sureDegisti(secim) { yeniOyun() }
 void zorlukDegisti(secim) { hepsiniCiz() }
 
 void geriAl() {
     if (oyun.anim || len(oyun.gecmis) == 0) { return }
+    saatDurdur()
     oyun.tahta = oyun.gecmis.pop()
     oyun.kodlar.pop()
     oyun.hamleler.pop()
@@ -930,6 +1055,11 @@ void geriAl() {
     oyun.tt = -1
     kartBtn.hide()
     oyun.botsira = oyun.tahta[69] != oyun.renk
+    // saat: süresi bitmemişse kaldığı yerden devam
+    if (oyun.sureli && len(oyun.hamleler) > 0 && oyun.kalan[0] > 0.0 && oyun.kalan[1] > 0.0) {
+        oyun.saatAcik = true
+        oyun.saat0 = __media_now()
+    }
     degerlendir()
     parcalariKur()
     hepsiniCiz()
@@ -992,6 +1122,9 @@ panelC = app.canvas(PX, PAD, PW, PH)
 renkSec = app.optionmenu(["Beyaz", "Siyah"], PX + 16, PAD + 58, 128, renkDegisti)
 zorluk = app.optionmenu(["Kolay", "Orta", "Zor"], PX + 156, PAD + 58, 128, zorlukDegisti)
 zorluk.set("Orta")
+sureSec = app.optionmenu(["1 dk", "3 dk", "3 | 2", "5 dk", "10 dk", "15 | 10", "Süresiz"], PX + 16, PAD + 98, PW - 32, sureDegisti)
+sureSec.set("5 dk")
+sureKur()
 
 bw = (PW - 32 - 16) / 3
 dugme(app.button("Geri al", PX + 16, PAD + LB + 44, geriAl, bw, 38), false)
@@ -1010,6 +1143,11 @@ hepsiniCiz()
 float sonx = 0.0
 float sony = 0.0
 while (app.update()) {
+    if (sureBittiMi()) { continue }
+    if (oyun.saatAcik && __media_now() - oyun.saatCizim >= 0.1) {
+        oyun.saatCizim = __media_now()
+        barlar()
+    }
     fare = app.mouse()
     oyun.mx = fare[0]
     oyun.my = fare[1]
@@ -1036,6 +1174,7 @@ while (app.update()) {
         app.update()
         int m = enIyi(oyun.tahta, derinlik())
         oyun.botsira = false
-        if (m >= 0 && !oyun.bitti) { oynat(m, true) }
+        // bot düşünürken süresi biterse kaybeder
+        if (!sureBittiMi() && m >= 0 && !oyun.bitti) { oynat(m, true) }
     }
 }

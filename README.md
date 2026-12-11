@@ -251,7 +251,7 @@ zgraphics.image_size("cat.png")           // [width, height]
 - PNG is decoded by ZL itself (all PNG types, transparency, interlaced); JPG, GIF, WebP, HEIC, BMP... are converted with `sips` (Mac), `ffmpeg` or ImageMagick. A picture that cannot be read shows a crossed box.
 - Pictures are smoothly scaled and sharp on Retina. Image widgets let clicks through to what is under them.
 
-Full game example: `examples/satranc.zl` — chess.com-style chess against a bot (drag and drop, sliding pieces, move list, eval bar, captured pieces, promotion picker, undo, flip, hint, resign). The pieces are `zgraphics.image` widgets moved with `move_to`; the images are downloaded on first run (the "cburnett" set by Colin M.L. Burnett from Wikimedia Commons, CC BY-SA 3.0 / GPL; fallback: the chessboard.js copy). Without internet the pieces are drawn with shapes.
+Full game example: `examples/satranc.zl` — chess.com-style chess against a bot (drag and drop, sliding pieces, chess clocks for you and the bot with increments, move list, eval bar, captured pieces, promotion picker, undo, flip, hint, resign). The pieces are `zgraphics.image` widgets moved with `move_to`; the images are downloaded on first run (the "cburnett" set by Colin M.L. Burnett from Wikimedia Commons, CC BY-SA 3.0 / GPL; fallback: the chessboard.js copy). Without internet the pieces are drawn with shapes.
 
 ## Trust list
 
