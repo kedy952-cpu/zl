@@ -1,3 +1,4 @@
+#import { platform }
 // =====================================================================
 //  zai — beginner friendly AI library, written in ZL
 //
@@ -754,11 +755,11 @@ module ZaiHF {
         self.folder = zargv_home() + "/.zl/hf"
     }
 
-    string curl(self, url) {
+    string curl(self, adres) {
         auth = ""
         token = __zargv_env("HF_TOKEN", "")
         if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
-        return system.exec("curl -sL --max-time 60" + auth + " '" + url + "'")
+        return system.exec("curl -sL --max-time 60" + auth + " '" + adres + "'")
     }
 
     string unescape(self, s) {
@@ -798,15 +799,15 @@ module ZaiHF {
 
     // download one file; returns the local path
     string download(self, repo, file, kind = "datasets") {
-        url = "https://huggingface.co/datasets/" + repo + "/resolve/main/" + file
-        if (kind == "models") { url = "https://huggingface.co/" + repo + "/resolve/main/" + file }
+        adres = "https://huggingface.co/datasets/" + repo + "/resolve/main/" + file
+        if (kind == "models") { adres = "https://huggingface.co/" + repo + "/resolve/main/" + file }
         local = self.folder + "/" + replace(repo, "/", "__") + "/" + file
         f.mkdir(__re_replace(local, "/[^/]*$", ""))
         if (f.exists(local)) { return local }
         auth = ""
         token = __zargv_env("HF_TOKEN", "")
         if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
-        system.exec("curl -sfL --max-time 600" + auth + " -o '" + local + "' '" + url + "'")
+        system.exec("curl -sfL --max-time 600" + auth + " -o '" + local + "' '" + adres + "'")
         if (!f.exists(local)) {
             log("[zai] download failed: ", repo, "/", file)
             return ""
@@ -827,8 +828,8 @@ module ZaiHF {
         while (got < rows) {
             n = rows - got
             if (n > 100) { n = 100 }
-            url = "https://datasets-server.huggingface.co/rows?dataset=" + repo + "&config=" + config + "&split=" + split + "&offset=" + string(offset) + "&length=" + string(n)
-            body = self.curl(url)
+            adres = "https://datasets-server.huggingface.co/rows?dataset=" + repo + "&config=" + config + "&split=" + split + "&offset=" + string(offset) + "&length=" + string(n)
+            body = self.curl(adres)
             parts = __re_split(body, "\"row_idx\":")
             if (len(parts) < 2) {
                 if (got == 0) { log("[zai] could not read rows of ", repo, ": ", substr(body, 0, 200)) }
@@ -880,12 +881,23 @@ module ZaiOllama {
     string ask(self, prompt, instructions = "") {
         sys = instructions
         if (sys == "") { sys = self.system }
-        url = __zargv_env("ZAI_OLLAMA_URL", "http://localhost:11434") + "/api/generate"
+        adres = __zargv_env("ZAI_OLLAMA_URL", "http://localhost:11434") + "/api/generate"
         body = "{\"model\":\"" + self.esc(self.name) + "\",\"prompt\":\"" + self.esc(prompt) + "\",\"system\":\"" + self.esc(sys) + "\",\"stream\":false}"
-        answer = system.exec("curl -s --max-time 300 '" + url + "' -d '" + body + "'")
+        answer = system.exec("curl -s --max-time 300 '" + adres + "' -d '" + body + "'")
+        // WSL: Ollama may be running on Windows, which WSL reaches at the default gateway
+        if (answer == "" && platform.wsl && __zargv_env("ZAI_OLLAMA_URL", "") == "") {
+            host = __re_replace(__media_capture("ip route show default 2>/dev/null | awk '{print $3}'"), "\\s+", "")
+            if (host != "") {
+                adres = "http://" + host + ":11434/api/generate"
+                answer = system.exec("curl -s --max-time 300 '" + adres + "' -d '" + body + "'")
+            }
+        }
         found = __re_groups(answer, "\"response\":\"((?:[^\"\\\\]|\\\\.)*)\"")
         if (len(found) == 0) {
-            if (answer == "") { log("[zai] Ollama is not answering. Start it with: ollama serve") }
+            if (answer == "") {
+                log("[zai] Ollama is not answering. Start it with: ollama serve")
+                if (platform.wsl) { log("[zai] (Ollama on Windows: set OLLAMA_HOST=0.0.0.0 there so WSL can reach it)") }
+            }
             else { log("[zai] Ollama: ", answer) }
             return ""
         }

@@ -52,4 +52,4 @@ int foreign_asm(vector<string> a){if(a.size()!=3)throw runtime_error("Usage: zl 
  string ext;for(auto& src:zl_link_sources)ext+=" "+q(src);
  string dirs;for(auto d:{"/opt/homebrew","/usr/local"})if(fs::is_directory(string(d)+"/lib")){dirs+=string(" -L")+d+"/lib";if(!zl_link_sources.empty())dirs+=string(" -I")+d+"/include";}
  if(!zl_link_sources.empty())ext=" -std=c++17 -O2"+zl_compile_flags+ext;
- r=cmd(compiler+" "+q(asmfile.string())+foreign_links()+ext+" "+q(object)+dirs+zl_link_flags+" -o "+q(out.string()));fs::remove(asmfile);if(!r&&run)r=cmd(q(out.string())+extra);if(temp)fs::remove(out);return r;}catch(exception&e){cerr<<"zl: "<<e.what()<<'\n';return 1;}}
+ r=cmd(compiler+" "+q(asmfile.string())+foreign_links()+ext+" "+q(object)+dirs+zl_link_flags+(getenv("ZL_LDFLAGS")?string(" ")+getenv("ZL_LDFLAGS"):string(""))+" -o "+q(out.string()));fs::remove(asmfile);if(!r&&run)r=cmd(q(out.string())+extra);if(temp)fs::remove(out);return r;}catch(exception&e){cerr<<"zl: "<<e.what()<<'\n';return 1;}}

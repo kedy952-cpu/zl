@@ -1,3 +1,4 @@
+#import { platform }
 // =====================================================================
 //  media — play, convert, create and record audio / video
 //
@@ -472,7 +473,7 @@ module media {
     bool use_mpv(self) {
         if (self.app == "ffplay") { return false }
         if (self.has("mpv")) { return true }
-        if (self.app == "mpv") { log("[media] mpv is not installed:  brew install mpv   (Linux: sudo apt install mpv)") }
+        if (self.app == "mpv") { log("[media] mpv is not installed:  ", platform.hint("mpv")) }
         return false
     }
 
@@ -746,7 +747,7 @@ module media {
 
     bool need_ffmpeg(self) {
         if (__media_capture("command -v ffmpeg") == "") {
-            log("[media] ffmpeg is needed. Install it:  brew install ffmpeg   (Linux: sudo apt install ffmpeg)")
+            log("[media] ffmpeg is needed. Install it:  ", platform.hint("ffmpeg"))
             return false
         }
         return true
@@ -1144,6 +1145,11 @@ module media {
         recorded = target
         if (k == "zp3") { recorded = self.temp_file(".wav") }
         if (k == "zp4") { recorded = self.temp_file(".mkv") }
+        if (platform.wsl) {
+            if (platform.has("ffmpeg.exe")) { return self.create_windows(target, k, recorded, source, seconds, region) }
+            log("[media] WSL: Linux cannot see the Windows screen / camera; install ffmpeg on Windows (in PowerShell: winget install ffmpeg), then try again")
+            log("[media] recording the WSL (Linux) display instead")
+        }
         input_part = self.capture_input(source, region)
         if (input_part == "") { return None }
         dur = ""
@@ -1155,8 +1161,15 @@ module media {
         if (k == "zp4") { enc = " -c:v ffv1" }
         // 2>/dev/null hides harmless macOS camera / screen warnings ("not linked into application")
         __media_run("ffmpeg -v quiet -y " + input_part + dur + enc + " " + self.q(recorded) + " 2>/dev/null")
+        return self.after_record(target, k, recorded)
+    }
+
+    // recording finished: convert to zp3 / zp4, run the AI layer, open the result
+    any after_record(self, target, k, recorded) {
         if (!f.exists(recorded)) {
-            log("[media] recording failed. On Mac, allow Terminal in System Settings > Privacy & Security > Screen Recording / Camera / Microphone")
+            if (platform.mac) { log("[media] recording failed. Allow Terminal in System Settings > Privacy & Security > Screen Recording / Camera / Microphone") }
+            elif (platform.wsl) { log("[media] recording failed. Check Windows Settings > Privacy & security > Camera / Microphone") }
+            else { log("[media] recording failed. Screen recording needs an X11 session (Wayland: use a portal recorder), camera needs /dev/video0") }
             return None
         }
         if (k == "zp3" || k == "zp4") {
@@ -1169,6 +1182,49 @@ module media {
         }
         log("[media] recorded: ", target)
         return self.open(target)
+    }
+
+    // WSL: Windows' ffmpeg.exe records the real Windows desktop (gdigrab) / camera and mic (dshow)
+    any create_windows(self, target, k, recorded, source, seconds, region) {
+        list = replace(__media_capture("cd /mnt/c && ffmpeg.exe -hide_banner -list_devices true -f dshow -i dummy 2>&1"), "\r", "")
+        cams = __re_groups(list, "\"([^\"]+)\" \\(video\\)")
+        mics = __re_groups(list, "\"([^\"]+)\" \\(audio\\)")
+        inp = ""
+        if (source == "screen") { inp = "-f gdigrab -framerate 30 -draw_mouse 1 -i desktop" }
+        elif (source == "region") {
+            if (region == None || len(region) != 4) {
+                log("[media] region needs [x, y, width, height]")
+                return None
+            }
+            inp = "-f gdigrab -framerate 30 -offset_x " + string(region[0]) + " -offset_y " + string(region[1]) + " -video_size " + string(region[2]) + "x" + string(region[3]) + " -i desktop"
+        } elif (source == "camera") {
+            if (len(cams) == 0) {
+                log("[media] no camera found on Windows")
+                return None
+            }
+            inp = "-f dshow -i " + self.q("video=" + cams[0])
+            if (len(mics) > 0) { inp = "-f dshow -i " + self.q("video=" + cams[0] + ":audio=" + mics[0]) }
+        } elif (source == "mic") {
+            if (len(mics) == 0) {
+                log("[media] no microphone found on Windows")
+                return None
+            }
+            inp = "-f dshow -i " + self.q("audio=" + mics[0])
+        } else {
+            log("[media] unknown source '", source, "'. Choose: screen, region, camera, mic")
+            return None
+        }
+        dur = ""
+        if (seconds > 0) {
+            dur = " -t " + string(seconds)
+            log("[media] recording ", source, " (Windows) for ", seconds, " s -> ", target)
+        } else { log("[media] recording ", source, " (Windows)... press q to stop") }
+        enc = " -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac"
+        if (k == "zp4") { enc = " -c:v ffv1" }
+        if (k == "zp3" || source == "mic") { enc = "" }
+        full = __re_replace(__media_capture("realpath -m " + self.q(recorded)), "\\s+$", "")
+        __media_run("cd /mnt/c && ffmpeg.exe -v quiet -y " + inp + dur + enc + " " + self.q(platform.winpath(full)))
+        return self.after_record(target, k, recorded)
     }
 
     string capture_input(self, source, region) {
@@ -1232,15 +1288,13 @@ module media {
         bin = dir + "/realesrgan-ncnn-vulkan"
         self.ai_models = dir + "/models"
         if (f.exists(bin)) { return bin }
-        if (!self.mac) {
-            if (__media_capture("command -v realesrgan-ncnn-vulkan") != "") { return "realesrgan-ncnn-vulkan" }
-            log("[media] AI: install realesrgan-ncnn-vulkan (https://github.com/xinntao/Real-ESRGAN/releases)")
-            return ""
-        }
+        if (!self.mac && __media_capture("command -v realesrgan-ncnn-vulkan") != "") { return "realesrgan-ncnn-vulkan" }
+        build = "macos"
+        if (!self.mac) { build = "ubuntu" }
         log("[media] AI: downloading the Real-ESRGAN model (once, about 45 MB) ...")
         f.mkdir(dir)
         zip = dir + "/realesrgan.zip"
-        if (__media_run("curl -fL --progress-bar -o " + self.q(zip) + " https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-macos.zip") != 0) {
+        if (__media_run("curl -fL --progress-bar -o " + self.q(zip) + " https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-" + build + ".zip") != 0) {
             log("[media] AI: download failed (internet?)")
             return ""
         }

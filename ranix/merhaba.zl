@@ -1,0 +1,52 @@
+// Ranix'te çalışan ilk ZL programı.
+// Linux x86-64 için statik derlenir (hiçbir kütüphaneye ihtiyacı yok):
+//   ZL_LDFLAGS=-static zl compile ranix/merhaba.zl ranix/zl-merhaba
+// Ranix'te:
+//   curl -LO https://raw.githubusercontent.com/kedy952-cpu/zl/main/ranix/zl-merhaba
+//   chmod +x zl-merhaba && ./zl-merhaba
+
+// tipli fonksiyon: makine koduna derlenir
+int fib(int n) {
+    int a = 0
+    int b = 1
+    for (int i = 0; i < n; i++) {
+        int c = a + b
+        a = b
+        b = c
+    }
+    return a
+}
+
+bool asal(int n) {
+    if (n < 2) { return false }
+    for (int d = 2; d * d <= n; d++) {
+        if (n % d == 0) { return false }
+    }
+    return true
+}
+
+log("Merhaba Ranix! Ben ZL ile yazildim.")
+log("")
+
+log("Fibonacci:")
+s = ""
+for (i in range(1, 16)) { s = s + string(fib(i)) + " " }
+log("  ", s)
+
+asallar = []
+for (n in range(2, 60)) {
+    if (asal(n)) { asallar.add(n) }
+}
+log("60'a kadar asallar: ", asallar)
+
+int toplam = 0
+for (int k = 1; k <= 1000000; k++) { toplam += k }
+log("1'den 1.000.000'a kadar toplam: ", toplam)
+
+kelimeler = "zl ranix linux x86-64".split(" ")
+log("Kelimeler: ", kelimeler, " (", len(kelimeler), " tane)")
+log("Buyuk harf: ", "merhaba ranix".upper("en"))
+
+if (argc > 1) { log("Arguman: ", argv[1]) }
+log("")
+log("Bitti.")

@@ -1,4 +1,5 @@
 #import { zgraphics }
+#import { platform }
 #import { satranc_motor }
 
 // ZL Satranç — chess.com tarzı, bota karşı.
@@ -340,10 +341,13 @@ string san(ints b, int m) {
     return s
 }
 
-SES = ""
-if (f.exists("/System/Library/Sounds/Pop.aiff")) { SES = "mac" }
+// sesler: Mac, Linux ve Windows'un (WSL) kendi sistem sesleri
 void ses(ad) {
-    if (SES == "mac") { system.exec("afplay /System/Library/Sounds/" + ad + ".aiff >/dev/null 2>&1 &", false) }
+    tur = "move"
+    if (ad == "Tink") { tur = "capture" }
+    if (ad == "Ping") { tur = "check" }
+    if (ad == "Glass") { tur = "end" }
+    platform.beep(tur)
 }
 
 int derinlik() {

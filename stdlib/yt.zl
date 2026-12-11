@@ -1,3 +1,4 @@
+#import { platform }
 #import { url }
 // =====================================================================
 //  yt — YouTube: download videos and music, search, read video info
@@ -96,7 +97,7 @@ module yt {
     // YouTube changes often; when downloads start failing, update yt-dlp
     void update(self) {
         y = url.ytdlp()
-        if (y == "yt-dlp" && __media_capture("command -v brew") != "") { __media_run("brew upgrade yt-dlp") }
+        if (y == "yt-dlp" && platform.mac && platform.has("brew")) { __media_run("brew upgrade yt-dlp") }
         else { __media_run("python3 -m pip install -q --user -U yt-dlp || python3 -m pip install -q --user -U --break-system-packages yt-dlp") }
         log("[yt] yt-dlp: ", __re_replace(__media_capture(y + " --version"), "\\s+$", ""))
     }

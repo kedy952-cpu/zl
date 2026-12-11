@@ -1,3 +1,4 @@
+#import { platform }
 // =====================================================================
 //  url — internet and repositories
 //
@@ -204,7 +205,8 @@ module url {
     // a local folder is opened, and made a repository if it is not one yet
     any repo(self, address, folder = "") {
         if (__media_capture("command -v git") == "") {
-            log("[url] git is needed (macOS: xcode-select --install)")
+            if (platform.mac) { log("[url] git is needed: xcode-select --install") }
+            else { log("[url] git is needed: ", platform.hint("git")) }
             return None
         }
         dir = folder
@@ -425,7 +427,7 @@ module url {
         }
         __media_run("python3 -m pip install -q --user -U yt-dlp >/dev/null 2>&1 || python3 -m pip install -q --user -U --break-system-packages yt-dlp >/dev/null 2>&1")
         if (__media_run("python3 -m yt_dlp --version >/dev/null 2>&1") == 0) { return "python3 -m yt_dlp" }
-        log("[url] could not install yt-dlp; try: brew install yt-dlp")
+        log("[url] could not install yt-dlp; try: ", platform.hint("yt-dlp"))
         return ""
     }
 
@@ -593,7 +595,7 @@ module url {
     }
 
     // open a link in the browser
-    void open(self, link) { __media_run("open " + self.q(link) + " 2>/dev/null || xdg-open " + self.q(link) + " >/dev/null 2>&1") }
+    void open(self, link) { platform.open(link) }
 
     // ZL value -> JSON text, JSON text -> ZL value
     string to_json(self, value) { return __json_text(value) }

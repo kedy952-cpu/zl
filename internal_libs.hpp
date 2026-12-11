@@ -777,6 +777,7 @@ void zk_window(ints inp, ints targets, int at, ints data, int s, int T) {
         targets[at + t] = data[s + t + 1]
     }
 }
+#import { platform }
 // =====================================================================
 //  zai — beginner friendly AI library, written in ZL
 //
@@ -1533,11 +1534,11 @@ module ZaiHF {
         self.folder = zargv_home() + "/.zl/hf"
     }
 
-    string curl(self, url) {
+    string curl(self, adres) {
         auth = ""
         token = __zargv_env("HF_TOKEN", "")
         if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
-        return system.exec("curl -sL --max-time 60" + auth + " '" + url + "'")
+        return system.exec("curl -sL --max-time 60" + auth + " '" + adres + "'")
     }
 
     string unescape(self, s) {
@@ -1577,15 +1578,15 @@ module ZaiHF {
 
     // download one file; returns the local path
     string download(self, repo, file, kind = "datasets") {
-        url = "https://huggingface.co/datasets/" + repo + "/resolve/main/" + file
-        if (kind == "models") { url = "https://huggingface.co/" + repo + "/resolve/main/" + file }
+        adres = "https://huggingface.co/datasets/" + repo + "/resolve/main/" + file
+        if (kind == "models") { adres = "https://huggingface.co/" + repo + "/resolve/main/" + file }
         local = self.folder + "/" + replace(repo, "/", "__") + "/" + file
         f.mkdir(__re_replace(local, "/[^/]*$", ""))
         if (f.exists(local)) { return local }
         auth = ""
         token = __zargv_env("HF_TOKEN", "")
         if (token != "") { auth = " -H 'Authorization: Bearer " + token + "'" }
-        system.exec("curl -sfL --max-time 600" + auth + " -o '" + local + "' '" + url + "'")
+        system.exec("curl -sfL --max-time 600" + auth + " -o '" + local + "' '" + adres + "'")
         if (!f.exists(local)) {
             log("[zai] download failed: ", repo, "/", file)
             return ""
@@ -1606,8 +1607,8 @@ module ZaiHF {
         while (got < rows) {
             n = rows - got
             if (n > 100) { n = 100 }
-            url = "https://datasets-server.huggingface.co/rows?dataset=" + repo + "&config=" + config + "&split=" + split + "&offset=" + string(offset) + "&length=" + string(n)
-            body = self.curl(url)
+            adres = "https://datasets-server.huggingface.co/rows?dataset=" + repo + "&config=" + config + "&split=" + split + "&offset=" + string(offset) + "&length=" + string(n)
+            body = self.curl(adres)
             parts = __re_split(body, "\"row_idx\":")
             if (len(parts) < 2) {
                 if (got == 0) { log("[zai] could not read rows of ", repo, ": ", substr(body, 0, 200)) }
@@ -1659,12 +1660,23 @@ module ZaiOllama {
     string ask(self, prompt, instructions = "") {
         sys = instructions
         if (sys == "") { sys = self.system }
-        url = __zargv_env("ZAI_OLLAMA_URL", "http://localhost:11434") + "/api/generate"
+        adres = __zargv_env("ZAI_OLLAMA_URL", "http://localhost:11434") + "/api/generate"
         body = "{\"model\":\"" + self.esc(self.name) + "\",\"prompt\":\"" + self.esc(prompt) + "\",\"system\":\"" + self.esc(sys) + "\",\"stream\":false}"
-        answer = system.exec("curl -s --max-time 300 '" + url + "' -d '" + body + "'")
+        answer = system.exec("curl -s --max-time 300 '" + adres + "' -d '" + body + "'")
+        // WSL: Ollama may be running on Windows, which WSL reaches at the default gateway
+        if (answer == "" && platform.wsl && __zargv_env("ZAI_OLLAMA_URL", "") == "") {
+            host = __re_replace(__media_capture("ip route show default 2>/dev/null | awk '{print $3}'"), "\\s+", "")
+            if (host != "") {
+                adres = "http://" + host + ":11434/api/generate"
+                answer = system.exec("curl -s --max-time 300 '" + adres + "' -d '" + body + "'")
+            }
+        }
         found = __re_groups(answer, "\"response\":\"((?:[^\"\\\\]|\\\\.)*)\"")
         if (len(found) == 0) {
-            if (answer == "") { log("[zai] Ollama is not answering. Start it with: ollama serve") }
+            if (answer == "") {
+                log("[zai] Ollama is not answering. Start it with: ollama serve")
+                if (platform.wsl) { log("[zai] (Ollama on Windows: set OLLAMA_HOST=0.0.0.0 there so WSL can reach it)") }
+            }
             else { log("[zai] Ollama: ", answer) }
             return ""
         }
@@ -2182,6 +2194,7 @@ void zp4_unresiduals(ints frame, ints prev, int n, bool key, ints res) {
 void mc_copy(ints dst, ints src, int n) {
     for (i = 0; i < n; i++) { dst[i] = src[i] }
 }
+#import { platform }
 // =====================================================================
 //  media — play, convert, create and record audio / video
 //
@@ -2656,7 +2669,7 @@ module media {
     bool use_mpv(self) {
         if (self.app == "ffplay") { return false }
         if (self.has("mpv")) { return true }
-        if (self.app == "mpv") { log("[media] mpv is not installed:  brew install mpv   (Linux: sudo apt install mpv)") }
+        if (self.app == "mpv") { log("[media] mpv is not installed:  ", platform.hint("mpv")) }
         return false
     }
 
@@ -2930,7 +2943,7 @@ module media {
 
     bool need_ffmpeg(self) {
         if (__media_capture("command -v ffmpeg") == "") {
-            log("[media] ffmpeg is needed. Install it:  brew install ffmpeg   (Linux: sudo apt install ffmpeg)")
+            log("[media] ffmpeg is needed. Install it:  ", platform.hint("ffmpeg"))
             return false
         }
         return true
@@ -3328,6 +3341,11 @@ module media {
         recorded = target
         if (k == "zp3") { recorded = self.temp_file(".wav") }
         if (k == "zp4") { recorded = self.temp_file(".mkv") }
+        if (platform.wsl) {
+            if (platform.has("ffmpeg.exe")) { return self.create_windows(target, k, recorded, source, seconds, region) }
+            log("[media] WSL: Linux cannot see the Windows screen / camera; install ffmpeg on Windows (in PowerShell: winget install ffmpeg), then try again")
+            log("[media] recording the WSL (Linux) display instead")
+        }
         input_part = self.capture_input(source, region)
         if (input_part == "") { return None }
         dur = ""
@@ -3339,8 +3357,15 @@ module media {
         if (k == "zp4") { enc = " -c:v ffv1" }
         // 2>/dev/null hides harmless macOS camera / screen warnings ("not linked into application")
         __media_run("ffmpeg -v quiet -y " + input_part + dur + enc + " " + self.q(recorded) + " 2>/dev/null")
+        return self.after_record(target, k, recorded)
+    }
+
+    // recording finished: convert to zp3 / zp4, run the AI layer, open the result
+    any after_record(self, target, k, recorded) {
         if (!f.exists(recorded)) {
-            log("[media] recording failed. On Mac, allow Terminal in System Settings > Privacy & Security > Screen Recording / Camera / Microphone")
+            if (platform.mac) { log("[media] recording failed. Allow Terminal in System Settings > Privacy & Security > Screen Recording / Camera / Microphone") }
+            elif (platform.wsl) { log("[media] recording failed. Check Windows Settings > Privacy & security > Camera / Microphone") }
+            else { log("[media] recording failed. Screen recording needs an X11 session (Wayland: use a portal recorder), camera needs /dev/video0") }
             return None
         }
         if (k == "zp3" || k == "zp4") {
@@ -3353,6 +3378,49 @@ module media {
         }
         log("[media] recorded: ", target)
         return self.open(target)
+    }
+
+    // WSL: Windows' ffmpeg.exe records the real Windows desktop (gdigrab) / camera and mic (dshow)
+    any create_windows(self, target, k, recorded, source, seconds, region) {
+        list = replace(__media_capture("cd /mnt/c && ffmpeg.exe -hide_banner -list_devices true -f dshow -i dummy 2>&1"), "\r", "")
+        cams = __re_groups(list, "\"([^\"]+)\" \\(video\\)")
+        mics = __re_groups(list, "\"([^\"]+)\" \\(audio\\)")
+        inp = ""
+        if (source == "screen") { inp = "-f gdigrab -framerate 30 -draw_mouse 1 -i desktop" }
+        elif (source == "region") {
+            if (region == None || len(region) != 4) {
+                log("[media] region needs [x, y, width, height]")
+                return None
+            }
+            inp = "-f gdigrab -framerate 30 -offset_x " + string(region[0]) + " -offset_y " + string(region[1]) + " -video_size " + string(region[2]) + "x" + string(region[3]) + " -i desktop"
+        } elif (source == "camera") {
+            if (len(cams) == 0) {
+                log("[media] no camera found on Windows")
+                return None
+            }
+            inp = "-f dshow -i " + self.q("video=" + cams[0])
+            if (len(mics) > 0) { inp = "-f dshow -i " + self.q("video=" + cams[0] + ":audio=" + mics[0]) }
+        } elif (source == "mic") {
+            if (len(mics) == 0) {
+                log("[media] no microphone found on Windows")
+                return None
+            }
+            inp = "-f dshow -i " + self.q("audio=" + mics[0])
+        } else {
+            log("[media] unknown source '", source, "'. Choose: screen, region, camera, mic")
+            return None
+        }
+        dur = ""
+        if (seconds > 0) {
+            dur = " -t " + string(seconds)
+            log("[media] recording ", source, " (Windows) for ", seconds, " s -> ", target)
+        } else { log("[media] recording ", source, " (Windows)... press q to stop") }
+        enc = " -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac"
+        if (k == "zp4") { enc = " -c:v ffv1" }
+        if (k == "zp3" || source == "mic") { enc = "" }
+        full = __re_replace(__media_capture("realpath -m " + self.q(recorded)), "\\s+$", "")
+        __media_run("cd /mnt/c && ffmpeg.exe -v quiet -y " + inp + dur + enc + " " + self.q(platform.winpath(full)))
+        return self.after_record(target, k, recorded)
     }
 
     string capture_input(self, source, region) {
@@ -3416,15 +3484,13 @@ module media {
         bin = dir + "/realesrgan-ncnn-vulkan"
         self.ai_models = dir + "/models"
         if (f.exists(bin)) { return bin }
-        if (!self.mac) {
-            if (__media_capture("command -v realesrgan-ncnn-vulkan") != "") { return "realesrgan-ncnn-vulkan" }
-            log("[media] AI: install realesrgan-ncnn-vulkan (https://github.com/xinntao/Real-ESRGAN/releases)")
-            return ""
-        }
+        if (!self.mac && __media_capture("command -v realesrgan-ncnn-vulkan") != "") { return "realesrgan-ncnn-vulkan" }
+        build = "macos"
+        if (!self.mac) { build = "ubuntu" }
         log("[media] AI: downloading the Real-ESRGAN model (once, about 45 MB) ...")
         f.mkdir(dir)
         zip = dir + "/realesrgan.zip"
-        if (__media_run("curl -fL --progress-bar -o " + self.q(zip) + " https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-macos.zip") != 0) {
+        if (__media_run("curl -fL --progress-bar -o " + self.q(zip) + " https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-" + build + ".zip") != 0) {
             log("[media] AI: download failed (internet?)")
             return ""
         }
@@ -4144,7 +4210,7 @@ module zgraphics {
     any window(self, width = 500, height = 400, title = "ZL") { return ZApp(width, height, title) }
 }
 )ZLGFX"},
-  {"url",R"ZLURL(
+  {"url",R"ZLURL(#import { platform }
 // =====================================================================
 //  url — internet and repositories
 //
@@ -4351,7 +4417,8 @@ module url {
     // a local folder is opened, and made a repository if it is not one yet
     any repo(self, address, folder = "") {
         if (__media_capture("command -v git") == "") {
-            log("[url] git is needed (macOS: xcode-select --install)")
+            if (platform.mac) { log("[url] git is needed: xcode-select --install") }
+            else { log("[url] git is needed: ", platform.hint("git")) }
             return None
         }
         dir = folder
@@ -4572,7 +4639,7 @@ module url {
         }
         __media_run("python3 -m pip install -q --user -U yt-dlp >/dev/null 2>&1 || python3 -m pip install -q --user -U --break-system-packages yt-dlp >/dev/null 2>&1")
         if (__media_run("python3 -m yt_dlp --version >/dev/null 2>&1") == 0) { return "python3 -m yt_dlp" }
-        log("[url] could not install yt-dlp; try: brew install yt-dlp")
+        log("[url] could not install yt-dlp; try: ", platform.hint("yt-dlp"))
         return ""
     }
 
@@ -4740,7 +4807,7 @@ module url {
     }
 
     // open a link in the browser
-    void open(self, link) { __media_run("open " + self.q(link) + " 2>/dev/null || xdg-open " + self.q(link) + " >/dev/null 2>&1") }
+    void open(self, link) { platform.open(link) }
 
     // ZL value -> JSON text, JSON text -> ZL value
     string to_json(self, value) { return __json_text(value) }
@@ -4770,7 +4837,7 @@ module url {
 any repo(address, folder = "") { return url.repo(address, folder) }
 any request(link, target = "", find = "") { return url.request(link, target, find) }
 )ZLURL"},
-  {"yt",R"ZLYT(
+  {"yt",R"ZLYT(#import { platform }
 #import { url }
 // =====================================================================
 //  yt — YouTube: download videos and music, search, read video info
@@ -4869,13 +4936,14 @@ module yt {
     // YouTube changes often; when downloads start failing, update yt-dlp
     void update(self) {
         y = url.ytdlp()
-        if (y == "yt-dlp" && __media_capture("command -v brew") != "") { __media_run("brew upgrade yt-dlp") }
+        if (y == "yt-dlp" && platform.mac && platform.has("brew")) { __media_run("brew upgrade yt-dlp") }
         else { __media_run("python3 -m pip install -q --user -U yt-dlp || python3 -m pip install -q --user -U --break-system-packages yt-dlp") }
         log("[yt] yt-dlp: ", __re_replace(__media_capture(y + " --version"), "\\s+$", ""))
     }
 }
 )ZLYT"},
-  {"disk",R"ZLDISK(// =====================================================================
+  {"disk",R"ZLDISK(#import { platform }
+// =====================================================================
 //  disk — hard disks, volumes and folders
 //
 //    disk.drive("USB")                  // work on this disk from now on (name, mount,
@@ -4898,7 +4966,8 @@ module yt {
 //    disk.create("Projeler/notlar.txt", "merhaba")   // a new file (with text)
 //    disk.read("Projeler/notlar.txt")      // text of a file, or the names in a folder
 //
-//  Works on macOS and Linux (df, du, find; diskutil on Mac, lsblk on Linux).
+//  Works on macOS, Linux and Windows (WSL): df, du, find; diskutil on Mac, lsblk on Linux;
+//  on WSL the Windows drives (C:, D:...) and Windows folders (Desktop, Downloads...) are used.
 // =====================================================================
 
 module DiskVolume {
@@ -5010,7 +5079,7 @@ module disk {
                 if (total == 0) { continue }
                 if (__re_test(g[0], "^(devfs|tmpfs|devtmpfs|overlay|shm|udev|none|map )")) { continue }
                 if (__re_test(m, "^/System/Volumes/") && m != "/System/Volumes/Data") { continue }
-                if (__re_test(m, "^/(dev|run|proc|sys|snap)(/|$)|^/private/var/vm")) { continue }
+                if (__re_test(m, "^/(dev|run|proc|sys|snap)(/|$)|^/private/var/vm|^/mnt/wsl|^/usr/lib/wsl|^/init$|^/mnt/wslg")) { continue }
             }
             result.add(DiskVolume(g[0], m, total, int(g[2]) * 1024, int(g[3]) * 1024, int(g[4])))
         }
@@ -5098,15 +5167,23 @@ module disk {
         return int(g[0])
     }
 
-    // physical disks and partitions, as text
+    // "mac", "linux" or "wsl" (Windows)
+    string os(self) { return platform.name }
+
+    // physical disks and partitions, as text (Windows drives on WSL)
     string drives(self) {
-        if (self.system() == "Darwin") { return __media_capture("diskutil list 2>&1") }
+        if (platform.mac) { return __media_capture("diskutil list 2>&1") }
+        if (platform.wsl) {
+            w = platform.powershell("Get-Volume | Where-Object DriveLetter | Sort-Object DriveLetter | Format-Table -AutoSize DriveLetter,FileSystemLabel,FileSystem,DriveType,@{n='Size(GB)';e={[math]::Round($_.Size/1GB,1)}},@{n='Free(GB)';e={[math]::Round($_.SizeRemaining/1GB,1)}}")
+            return "Windows drives:\n" + w + "\nWSL (Linux) disks:\n" + __media_capture("lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT 2>&1")
+        }
         return __media_capture("lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL 2>&1")
     }
 
-    // details of one disk (diskutil info / lsblk), as text
+    // details of one disk (diskutil info / lsblk / Windows Get-Volume), as text
     string details(self, device) {
-        if (self.system() == "Darwin") { return __media_capture("diskutil info " + self.q(device) + " 2>&1") }
+        if (platform.mac) { return __media_capture("diskutil info " + self.q(device) + " 2>&1") }
+        if (platform.wsl && __re_test(device, "^[A-Za-z]:?$")) { return platform.powershell("Get-Volume -DriveLetter " + substr(device, 0, 1) + " | Format-List") }
         return __media_capture("lsblk -O " + self.q(device) + " 2>&1")
     }
 
@@ -5131,6 +5208,7 @@ module disk {
     // (where Desktop, Downloads, Documents ... are)
     string mainbase(self) {
         if (self.current != "") { return self.current }
+        if (platform.wsl && platform.winhome() != "") { return platform.winhome() }
         return self.home()
     }
 
@@ -5161,7 +5239,16 @@ module disk {
     // full path of a main folder by name: "Desktop" / "Masaüstü", "Downloads" / "İndirilenler", ...
     string mainfolder(self, name) {
         n = string(name).lower()
-        h = self.home()
+        h = self.mainbase()
+        if (self.current != "") { h = self.home() }
+        // Windows (WSL): its own folders, also when OneDrive moved them
+        if (platform.wsl) {
+            if (n == "desktop" || n == "masaüstü" || n == "masaustu") { return platform.winfolder("Desktop") }
+            if (n == "documents" || n == "belgeler") { return platform.winfolder("MyDocuments") }
+            if (n == "pictures" || n == "resimler") { return platform.winfolder("MyPictures") }
+            if (n == "music" || n == "müzik" || n == "muzik") { return platform.winfolder("MyMusic") }
+            if (n == "movies" || n == "videos" || n == "videolar" || n == "filmler") { return platform.winfolder("MyVideos") }
+        }
         if (n == "desktop" || n == "masaüstü" || n == "masaustu") { return h + "/Desktop" }
         if (n == "downloads" || n == "indirilenler" || n == "i̇ndirilenler") { return h + "/Downloads" }
         if (n == "documents" || n == "belgeler") { return h + "/Documents" }
@@ -5221,13 +5308,165 @@ module disk {
     }
 
     // open a folder in Finder / the file manager
-    void open(self, where = "") {
-        p = self.q(self.path(where))
-        if (self.system() == "Darwin") { __media_run("open " + p) }
-        else { __media_run("xdg-open " + p + " >/dev/null 2>&1 &") }
-    }
+    void open(self, where = "") { platform.open(self.path(where)) }
 }
 )ZLDISK"},
+  {"platform",R"ZLPLATFORM(// =====================================================================
+//  platform — which computer this is, and the right way to do common
+//  things on each one: macOS, Linux, Windows (through WSL)
+//
+//    platform.name                      "mac" | "linux" | "wsl"
+//    platform.mac  platform.linux  platform.wsl  platform.windows   (true / false)
+//      (linux is true on WSL too: WSL is Linux running inside Windows)
+//    platform.open("~/Desktop")         Finder / file manager / Windows Explorer
+//    platform.open("https://...")       the web browser
+//    platform.sound("a.wav")            play a sound file (in the background)
+//    platform.beep("move")              short system sound: move, capture, check, end, error
+//    platform.has("ffmpeg")             is this command installed?
+//    platform.install("yt-dlp")         install with Homebrew / pip / apt (asks when needed)
+//    platform.hint("mpv")               how to install it on this computer, as text
+//    platform.winhome()                 WSL: the Windows user folder (/mnt/c/Users/you)
+//    platform.winfolder("Desktop")      WSL: a Windows folder (Desktop, Documents, ...)
+//    platform.winpath(p)  platform.linuxpath(p)    WSL: convert paths
+// =====================================================================
+
+module platform {
+    __construct__(self) {
+        u = __re_replace(__media_capture("uname -s 2>/dev/null"), "\\s+$", "")
+        self.mac = u == "Darwin"
+        self.linux = !self.mac
+        self.wsl = false
+        if (self.linux) {
+            v = __media_capture("cat /proc/version 2>/dev/null").lower()
+            if (__re_test(v, "microsoft|wsl") || __zargv_env("WSL_DISTRO_NAME", "") != "") { self.wsl = true }
+        }
+        self.windows = self.wsl
+        self.name = "linux"
+        if (self.mac) { self.name = "mac" }
+        if (self.wsl) { self.name = "wsl" }
+        self.home_win = ""
+    }
+
+    string q(self, s) { return "'" + replace(string(s), "'", "'\\''") + "'" }
+    string trim(self, s) { return __re_replace(s, "^\\s+|\\s+$", "") }
+
+    bool has(self, cmd) { return __media_capture("command -v " + self.q(cmd) + " 2>/dev/null") != "" }
+
+    // ---- WSL: Windows paths and folders ----
+    string winpath(self, p) {
+        if (!self.wsl) { return p }
+        return self.trim(__media_capture("wslpath -w " + self.q(p) + " 2>/dev/null"))
+    }
+    string linuxpath(self, p) {
+        if (!self.wsl) { return p }
+        return self.trim(__media_capture("wslpath -u " + self.q(p) + " 2>/dev/null"))
+    }
+    string powershell(self, code) {
+        if (!self.wsl) { return "" }
+        return replace(__media_capture("powershell.exe -NoProfile -NonInteractive -Command " + self.q(code) + " 2>/dev/null"), "\r", "")
+    }
+    string winhome(self) {
+        if (!self.wsl) { return __media_capture("printf %s \"$HOME\"") }
+        if (self.home_win == "") {
+            w = self.trim(replace(__media_capture("cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null"), "\r", ""))
+            if (w != "" && !__re_test(w, "%")) { self.home_win = self.linuxpath(w) }
+        }
+        return self.home_win
+    }
+    // Desktop, Documents, Pictures, Music, Videos (follows OneDrive if Windows moved them there)
+    string winfolder(self, name) {
+        if (!self.wsl) { return "" }
+        w = self.trim(self.powershell("[Environment]::GetFolderPath('" + name + "')"))
+        if (w != "") { return self.linuxpath(w) }
+        return self.winhome() + "/" + name
+    }
+
+    // ---- open a file, folder or web address with the system ----
+    void open(self, target) {
+        t = string(target)
+        if (__re_test(t, "^~/")) { t = __media_capture("printf %s \"$HOME\"") + substr(t, 1, len(t)) }
+        bool link = __re_test(t, "^[a-z]+://")
+        if (self.mac) {
+            __media_run("open " + self.q(t) + " >/dev/null 2>&1")
+        } elif (self.wsl) {
+            if (link) { __media_run("cd /mnt/c && cmd.exe /c start '' " + self.q(t) + " >/dev/null 2>&1") }
+            else { __media_run("explorer.exe " + self.q(self.winpath(t)) + " >/dev/null 2>&1") }
+        } else {
+            __media_run("xdg-open " + self.q(t) + " >/dev/null 2>&1 &")
+        }
+    }
+
+    // ---- sound ----
+    void sound(self, path) {
+        if (!f.exists(path)) { return }
+        if (self.mac) { __media_run("afplay " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.has("paplay") && (!self.wsl || __zargv_env("PULSE_SERVER", "") != "")) { __media_run("paplay " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.wsl && __re_test(path.lower(), "\\.wav$")) {
+            __media_run("powershell.exe -NoProfile -c " + self.q("(New-Object Media.SoundPlayer '" + self.winpath(path) + "').PlaySync()") + " >/dev/null 2>&1 &")
+        }
+        elif (self.has("aplay") && __re_test(path.lower(), "\\.wav$")) { __media_run("aplay -q " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.has("ffplay")) { __media_run("ffplay -nodisp -autoexit -v quiet " + self.q(path) + " >/dev/null 2>&1 &") }
+    }
+
+    // move, capture, check, end, error
+    void beep(self, kind = "move") {
+        if (self.mac) {
+            n = "Pop"
+            if (kind == "capture") { n = "Tink" }
+            if (kind == "check") { n = "Ping" }
+            if (kind == "end") { n = "Glass" }
+            if (kind == "error") { n = "Basso" }
+            self.sound("/System/Library/Sounds/" + n + ".aiff")
+        } elif (self.wsl) {
+            n = "Windows Navigation Start"
+            if (kind == "capture") { n = "Windows Ding" }
+            if (kind == "check") { n = "Windows Exclamation" }
+            if (kind == "end") { n = "tada" }
+            if (kind == "error") { n = "Windows Critical Stop" }
+            self.sound("/mnt/c/Windows/Media/" + n + ".wav")
+        } else {
+            n = "message"
+            if (kind == "capture") { n = "bell" }
+            if (kind == "check") { n = "dialog-warning" }
+            if (kind == "end") { n = "complete" }
+            if (kind == "error") { n = "dialog-error" }
+            self.sound("/usr/share/sounds/freedesktop/stereo/" + n + ".oga")
+        }
+    }
+
+    // ---- installing tools ----
+    // brew / apt names can differ: platform.install("yt-dlp", "yt-dlp", "yt-dlp")
+    string hint(self, brew, apt = "") {
+        a = apt
+        if (a == "") { a = brew }
+        if (self.mac) { return "brew install " + brew }
+        return "sudo apt install " + a
+    }
+    bool install(self, brew, apt = "", pip = "") {
+        a = apt
+        if (a == "") { a = brew }
+        if (self.mac) {
+            if (!self.has("brew")) {
+                log("[platform] Homebrew is needed: https://brew.sh")
+                return false
+            }
+            return __media_run("brew install -q " + self.q(brew) + " >/dev/null 2>&1") == 0
+        }
+        if (pip != "" && self.has("python3")) {
+            if (__media_run("python3 -m pip install -q --user --break-system-packages " + self.q(pip) + " >/dev/null 2>&1") == 0) { return true }
+            if (__media_run("python3 -m pip install -q --user " + self.q(pip) + " >/dev/null 2>&1") == 0) { return true }
+        }
+        if (self.has("apt-get")) {
+            log("[platform] installing ", a, " (sudo may ask for your password)")
+            return __media_run("sudo apt-get install -y -q " + self.q(a)) == 0
+        }
+        if (self.has("dnf")) { return __media_run("sudo dnf install -y " + self.q(a)) == 0 }
+        if (self.has("pacman")) { return __media_run("sudo pacman -S --noconfirm " + self.q(a)) == 0 }
+        log("[platform] please install ", a)
+        return false
+    }
+}
+)ZLPLATFORM"},
   {"re",R"ZLRE(
 // ---- internal library: re (regex) ----
 // Fast native engine (C++ std::regex, ECMAScript syntax) lives in the runtime.

@@ -1,0 +1,155 @@
+// =====================================================================
+//  platform — which computer this is, and the right way to do common
+//  things on each one: macOS, Linux, Windows (through WSL)
+//
+//    platform.name                      "mac" | "linux" | "wsl"
+//    platform.mac  platform.linux  platform.wsl  platform.windows   (true / false)
+//      (linux is true on WSL too: WSL is Linux running inside Windows)
+//    platform.open("~/Desktop")         Finder / file manager / Windows Explorer
+//    platform.open("https://...")       the web browser
+//    platform.sound("a.wav")            play a sound file (in the background)
+//    platform.beep("move")              short system sound: move, capture, check, end, error
+//    platform.has("ffmpeg")             is this command installed?
+//    platform.install("yt-dlp")         install with Homebrew / pip / apt (asks when needed)
+//    platform.hint("mpv")               how to install it on this computer, as text
+//    platform.winhome()                 WSL: the Windows user folder (/mnt/c/Users/you)
+//    platform.winfolder("Desktop")      WSL: a Windows folder (Desktop, Documents, ...)
+//    platform.winpath(p)  platform.linuxpath(p)    WSL: convert paths
+// =====================================================================
+
+module platform {
+    __construct__(self) {
+        u = __re_replace(__media_capture("uname -s 2>/dev/null"), "\\s+$", "")
+        self.mac = u == "Darwin"
+        self.linux = !self.mac
+        self.wsl = false
+        if (self.linux) {
+            v = __media_capture("cat /proc/version 2>/dev/null").lower()
+            if (__re_test(v, "microsoft|wsl") || __zargv_env("WSL_DISTRO_NAME", "") != "") { self.wsl = true }
+        }
+        self.windows = self.wsl
+        self.name = "linux"
+        if (self.mac) { self.name = "mac" }
+        if (self.wsl) { self.name = "wsl" }
+        self.home_win = ""
+    }
+
+    string q(self, s) { return "'" + replace(string(s), "'", "'\\''") + "'" }
+    string trim(self, s) { return __re_replace(s, "^\\s+|\\s+$", "") }
+
+    bool has(self, cmd) { return __media_capture("command -v " + self.q(cmd) + " 2>/dev/null") != "" }
+
+    // ---- WSL: Windows paths and folders ----
+    string winpath(self, p) {
+        if (!self.wsl) { return p }
+        return self.trim(__media_capture("wslpath -w " + self.q(p) + " 2>/dev/null"))
+    }
+    string linuxpath(self, p) {
+        if (!self.wsl) { return p }
+        return self.trim(__media_capture("wslpath -u " + self.q(p) + " 2>/dev/null"))
+    }
+    string powershell(self, code) {
+        if (!self.wsl) { return "" }
+        return replace(__media_capture("powershell.exe -NoProfile -NonInteractive -Command " + self.q(code) + " 2>/dev/null"), "\r", "")
+    }
+    string winhome(self) {
+        if (!self.wsl) { return __media_capture("printf %s \"$HOME\"") }
+        if (self.home_win == "") {
+            w = self.trim(replace(__media_capture("cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null"), "\r", ""))
+            if (w != "" && !__re_test(w, "%")) { self.home_win = self.linuxpath(w) }
+        }
+        return self.home_win
+    }
+    // Desktop, Documents, Pictures, Music, Videos (follows OneDrive if Windows moved them there)
+    string winfolder(self, name) {
+        if (!self.wsl) { return "" }
+        w = self.trim(self.powershell("[Environment]::GetFolderPath('" + name + "')"))
+        if (w != "") { return self.linuxpath(w) }
+        return self.winhome() + "/" + name
+    }
+
+    // ---- open a file, folder or web address with the system ----
+    void open(self, target) {
+        t = string(target)
+        if (__re_test(t, "^~/")) { t = __media_capture("printf %s \"$HOME\"") + substr(t, 1, len(t)) }
+        bool link = __re_test(t, "^[a-z]+://")
+        if (self.mac) {
+            __media_run("open " + self.q(t) + " >/dev/null 2>&1")
+        } elif (self.wsl) {
+            if (link) { __media_run("cd /mnt/c && cmd.exe /c start '' " + self.q(t) + " >/dev/null 2>&1") }
+            else { __media_run("explorer.exe " + self.q(self.winpath(t)) + " >/dev/null 2>&1") }
+        } else {
+            __media_run("xdg-open " + self.q(t) + " >/dev/null 2>&1 &")
+        }
+    }
+
+    // ---- sound ----
+    void sound(self, path) {
+        if (!f.exists(path)) { return }
+        if (self.mac) { __media_run("afplay " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.has("paplay") && (!self.wsl || __zargv_env("PULSE_SERVER", "") != "")) { __media_run("paplay " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.wsl && __re_test(path.lower(), "\\.wav$")) {
+            __media_run("powershell.exe -NoProfile -c " + self.q("(New-Object Media.SoundPlayer '" + self.winpath(path) + "').PlaySync()") + " >/dev/null 2>&1 &")
+        }
+        elif (self.has("aplay") && __re_test(path.lower(), "\\.wav$")) { __media_run("aplay -q " + self.q(path) + " >/dev/null 2>&1 &") }
+        elif (self.has("ffplay")) { __media_run("ffplay -nodisp -autoexit -v quiet " + self.q(path) + " >/dev/null 2>&1 &") }
+    }
+
+    // move, capture, check, end, error
+    void beep(self, kind = "move") {
+        if (self.mac) {
+            n = "Pop"
+            if (kind == "capture") { n = "Tink" }
+            if (kind == "check") { n = "Ping" }
+            if (kind == "end") { n = "Glass" }
+            if (kind == "error") { n = "Basso" }
+            self.sound("/System/Library/Sounds/" + n + ".aiff")
+        } elif (self.wsl) {
+            n = "Windows Navigation Start"
+            if (kind == "capture") { n = "Windows Ding" }
+            if (kind == "check") { n = "Windows Exclamation" }
+            if (kind == "end") { n = "tada" }
+            if (kind == "error") { n = "Windows Critical Stop" }
+            self.sound("/mnt/c/Windows/Media/" + n + ".wav")
+        } else {
+            n = "message"
+            if (kind == "capture") { n = "bell" }
+            if (kind == "check") { n = "dialog-warning" }
+            if (kind == "end") { n = "complete" }
+            if (kind == "error") { n = "dialog-error" }
+            self.sound("/usr/share/sounds/freedesktop/stereo/" + n + ".oga")
+        }
+    }
+
+    // ---- installing tools ----
+    // brew / apt names can differ: platform.install("yt-dlp", "yt-dlp", "yt-dlp")
+    string hint(self, brew, apt = "") {
+        a = apt
+        if (a == "") { a = brew }
+        if (self.mac) { return "brew install " + brew }
+        return "sudo apt install " + a
+    }
+    bool install(self, brew, apt = "", pip = "") {
+        a = apt
+        if (a == "") { a = brew }
+        if (self.mac) {
+            if (!self.has("brew")) {
+                log("[platform] Homebrew is needed: https://brew.sh")
+                return false
+            }
+            return __media_run("brew install -q " + self.q(brew) + " >/dev/null 2>&1") == 0
+        }
+        if (pip != "" && self.has("python3")) {
+            if (__media_run("python3 -m pip install -q --user --break-system-packages " + self.q(pip) + " >/dev/null 2>&1") == 0) { return true }
+            if (__media_run("python3 -m pip install -q --user " + self.q(pip) + " >/dev/null 2>&1") == 0) { return true }
+        }
+        if (self.has("apt-get")) {
+            log("[platform] installing ", a, " (sudo may ask for your password)")
+            return __media_run("sudo apt-get install -y -q " + self.q(a)) == 0
+        }
+        if (self.has("dnf")) { return __media_run("sudo dnf install -y " + self.q(a)) == 0 }
+        if (self.has("pacman")) { return __media_run("sudo pacman -S --noconfirm " + self.q(a)) == 0 }
+        log("[platform] please install ", a)
+        return false
+    }
+}

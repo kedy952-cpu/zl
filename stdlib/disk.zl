@@ -1,3 +1,4 @@
+#import { platform }
 // =====================================================================
 //  disk — hard disks, volumes and folders
 //
@@ -21,7 +22,8 @@
 //    disk.create("Projeler/notlar.txt", "merhaba")   // a new file (with text)
 //    disk.read("Projeler/notlar.txt")      // text of a file, or the names in a folder
 //
-//  Works on macOS and Linux (df, du, find; diskutil on Mac, lsblk on Linux).
+//  Works on macOS, Linux and Windows (WSL): df, du, find; diskutil on Mac, lsblk on Linux;
+//  on WSL the Windows drives (C:, D:...) and Windows folders (Desktop, Downloads...) are used.
 // =====================================================================
 
 module DiskVolume {
@@ -133,7 +135,7 @@ module disk {
                 if (total == 0) { continue }
                 if (__re_test(g[0], "^(devfs|tmpfs|devtmpfs|overlay|shm|udev|none|map )")) { continue }
                 if (__re_test(m, "^/System/Volumes/") && m != "/System/Volumes/Data") { continue }
-                if (__re_test(m, "^/(dev|run|proc|sys|snap)(/|$)|^/private/var/vm")) { continue }
+                if (__re_test(m, "^/(dev|run|proc|sys|snap)(/|$)|^/private/var/vm|^/mnt/wsl|^/usr/lib/wsl|^/init$|^/mnt/wslg")) { continue }
             }
             result.add(DiskVolume(g[0], m, total, int(g[2]) * 1024, int(g[3]) * 1024, int(g[4])))
         }
@@ -221,15 +223,23 @@ module disk {
         return int(g[0])
     }
 
-    // physical disks and partitions, as text
+    // "mac", "linux" or "wsl" (Windows)
+    string os(self) { return platform.name }
+
+    // physical disks and partitions, as text (Windows drives on WSL)
     string drives(self) {
-        if (self.system() == "Darwin") { return __media_capture("diskutil list 2>&1") }
+        if (platform.mac) { return __media_capture("diskutil list 2>&1") }
+        if (platform.wsl) {
+            w = platform.powershell("Get-Volume | Where-Object DriveLetter | Sort-Object DriveLetter | Format-Table -AutoSize DriveLetter,FileSystemLabel,FileSystem,DriveType,@{n='Size(GB)';e={[math]::Round($_.Size/1GB,1)}},@{n='Free(GB)';e={[math]::Round($_.SizeRemaining/1GB,1)}}")
+            return "Windows drives:\n" + w + "\nWSL (Linux) disks:\n" + __media_capture("lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT 2>&1")
+        }
         return __media_capture("lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL 2>&1")
     }
 
-    // details of one disk (diskutil info / lsblk), as text
+    // details of one disk (diskutil info / lsblk / Windows Get-Volume), as text
     string details(self, device) {
-        if (self.system() == "Darwin") { return __media_capture("diskutil info " + self.q(device) + " 2>&1") }
+        if (platform.mac) { return __media_capture("diskutil info " + self.q(device) + " 2>&1") }
+        if (platform.wsl && __re_test(device, "^[A-Za-z]:?$")) { return platform.powershell("Get-Volume -DriveLetter " + substr(device, 0, 1) + " | Format-List") }
         return __media_capture("lsblk -O " + self.q(device) + " 2>&1")
     }
 
@@ -254,6 +264,7 @@ module disk {
     // (where Desktop, Downloads, Documents ... are)
     string mainbase(self) {
         if (self.current != "") { return self.current }
+        if (platform.wsl && platform.winhome() != "") { return platform.winhome() }
         return self.home()
     }
 
@@ -284,7 +295,16 @@ module disk {
     // full path of a main folder by name: "Desktop" / "Masaüstü", "Downloads" / "İndirilenler", ...
     string mainfolder(self, name) {
         n = string(name).lower()
-        h = self.home()
+        h = self.mainbase()
+        if (self.current != "") { h = self.home() }
+        // Windows (WSL): its own folders, also when OneDrive moved them
+        if (platform.wsl) {
+            if (n == "desktop" || n == "masaüstü" || n == "masaustu") { return platform.winfolder("Desktop") }
+            if (n == "documents" || n == "belgeler") { return platform.winfolder("MyDocuments") }
+            if (n == "pictures" || n == "resimler") { return platform.winfolder("MyPictures") }
+            if (n == "music" || n == "müzik" || n == "muzik") { return platform.winfolder("MyMusic") }
+            if (n == "movies" || n == "videos" || n == "videolar" || n == "filmler") { return platform.winfolder("MyVideos") }
+        }
         if (n == "desktop" || n == "masaüstü" || n == "masaustu") { return h + "/Desktop" }
         if (n == "downloads" || n == "indirilenler" || n == "i̇ndirilenler") { return h + "/Downloads" }
         if (n == "documents" || n == "belgeler") { return h + "/Documents" }
@@ -344,9 +364,5 @@ module disk {
     }
 
     // open a folder in Finder / the file manager
-    void open(self, where = "") {
-        p = self.q(self.path(where))
-        if (self.system() == "Darwin") { __media_run("open " + p) }
-        else { __media_run("xdg-open " + p + " >/dev/null 2>&1 &") }
-    }
+    void open(self, where = "") { platform.open(self.path(where)) }
 }

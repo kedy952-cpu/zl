@@ -78,6 +78,23 @@ Tip: give types to hot code — `float mesafe(float x, float y) { ... }` — str
 - Python: `#import { py:numpy }`, `#import { py:numpy=np }` (other name), `#import { py:os.path }`. A missing module is installed automatically. Then `np.array([1, 2])`, `obj.attribute`, `obj[i]`, `for (x in obj)`, `len(obj)`. Numbers, text, lists and dicts come back as ZL values (dicts as objects: `d.key` or `d["key"]`); everything else stays a Python object you can keep calling. Also `py.eval("expr")`, `py.exec("code")` (runs in Python's __main__, so e.g. Ursina's `update()` can be defined there), `py.set("name", value)` / `py.get("name")` to share values, `py.install("package")`. Named arguments work for Python calls: `ursina.Entity(model="cube", scale=2)`. `zl install NAME` falls back to PyPI when NAME is not a ZL library.
 - C / C++: `#import { c:sqlite3 }` links a library (pkg-config when available), `#import { cpp:helper.cpp }` compiles your own C/C++ file into the program. Call `extern "C"` functions inside `unsafe { }` with `native.name(...)`: up to six arguments, ints, text (as `const char*`) and ints/floats arrays (as pointers); the result is an int.
 
+## Platforms: macOS, Linux, Windows (WSL)
+Every built-in library works on macOS, Linux and Windows. On Windows ZL runs inside WSL (`ZL Kurulum.bat`), and the libraries reach the Windows side where it matters:
+
+| library | macOS | Linux | Windows (WSL) |
+|---|---|---|---|
+| zgraphics | Cocoa window | X11 window | WSLg window |
+| media play | ZL player / mpv / ffplay | mpv / ffplay | mpv / ffplay (WSLg) |
+| media record | avfoundation | x11grab, v4l2, pulse | Windows desktop, camera, mic through Windows' `ffmpeg.exe` (`winget install ffmpeg`) |
+| media hardware | VideoToolbox | NVIDIA cuda / nvenc | NVIDIA cuda / nvenc |
+| media AI | Upscayl / Real-ESRGAN | Real-ESRGAN (Linux build, downloaded) | same as Linux |
+| disk | diskutil, ~/Desktop ... | lsblk, ~/Desktop ... | Windows drives (C:, D:), Windows Desktop / Documents (also in OneDrive), Explorer |
+| url / yt | Homebrew or pip yt-dlp, `open` | pip or apt yt-dlp, `xdg-open` | pip or apt yt-dlp, Windows browser |
+| zai Ollama | localhost | localhost | localhost, then Ollama on Windows |
+| sounds | macOS sounds | freedesktop sounds | Windows sounds |
+
+`#import { platform }` gives the same tools to your programs: `platform.name` ("mac", "linux", "wsl"), `platform.mac` / `linux` / `wsl`, `platform.open(path_or_link)`, `platform.sound(file)`, `platform.beep("move" | "capture" | "check" | "end" | "error")`, `platform.has("ffmpeg")`, `platform.install("yt-dlp")` (Homebrew / pip / apt / dnf / pacman), `platform.hint("mpv")`, and on WSL `platform.winhome()`, `platform.winfolder("Desktop")`, `platform.winpath(p)`, `platform.linuxpath(p)`, `platform.powershell(code)`.
+
 ## Built-in library: disk (hard disks, volumes, folders)
 `#import { disk }` — works on macOS and Linux (uses `df`, `du`, `find`; `diskutil` on Mac, `lsblk` on Linux). Paths may start with `~/`.
 
