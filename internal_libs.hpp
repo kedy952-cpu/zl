@@ -3754,6 +3754,105 @@ module ZWidget {
     any click_pos(self) { return [__ui_get(self.app, self.id, "click_x"), __ui_get(self.app, self.id, "click_y")] }
 }
 
+// ---- move_to + tween (smooth movement, like Roblox TweenService) ----
+//   tw = zgraphics.tween(1, "quad", "out")        // time, style, direction, repeat, reverses, delay
+//   zgraphics.move_to(box, [300, 120], tw)         // pixel position
+//   zgraphics.gridsize(40)                         // cell size of the grid (px)
+//   zgraphics.move_to(box, zgraphics.grid(3, 2), tw)   // grid cell (column 3, row 2)
+//   zgraphics.move_to(box, other_widget, 0.5)      // where another widget is (0.5 s)
+//   zgraphics.move_to(box, [10, 10])               // no tween: jumps there at once
+// Styles: linear sine quad cubic quart quint exponential circular back bounce elastic
+// Directions: in out inout.  repeat: extra times (-1 = forever).  reverses: go back after.
+
+module ZTweenInfo {
+    __construct__(self, time, style, direction, repeat, reverses, delay) {
+        self.time = float(time)
+        self.style = __re_replace(string(style), "^.*\\.", "").lower()
+        self.direction = __re_replace(string(direction), "^.*\\.", "").lower()
+        self.repeat = int(repeat)
+        self.reverses = reverses
+        self.delay = float(delay)
+    }
+}
+
+module ZGridCell {
+    __construct__(self, col, row) {
+        self.col = col
+        self.row = row
+    }
+}
+
+module ZTweenRun {
+    __construct__(self, obj, x0, y0, x1, y1, info) {
+        self.obj = obj
+        self.x0 = x0
+        self.y0 = y0
+        self.x1 = x1
+        self.y1 = y1
+        self.info = info
+        self.start = __media_now()
+        self.paused_at = 0.0
+        self.state = "playing"
+    }
+
+    // move the object for the current time; false when finished
+    bool step(self) {
+        if (self.state != "playing") { return self.state == "paused" }
+        info = self.info
+        el = __media_now() - self.start
+        float one = info.time
+        if (one <= 0.0) { one = 0.000001 }
+        float cycle = info.delay + one
+        if (info.reverses) { cycle = info.delay + one * 2.0 }
+        k = int(floor(el / cycle))
+        if (info.repeat >= 0 && k > info.repeat) {
+            if (info.reverses) { zgraphics.place(self.obj, self.x0, self.y0) }
+            else { zgraphics.place(self.obj, self.x1, self.y1) }
+            self.state = "completed"
+            return false
+        }
+        float inside = el - float(k) * cycle - info.delay
+        float t = 0.0
+        if (inside > 0.0) {
+            if (inside < one) { t = inside / one }
+            else { t = 1.0 - (inside - one) / one }
+        }
+        if (t > 1.0) { t = 1.0 }
+        if (t < 0.0) { t = 0.0 }
+        a = zgraphics.ease(info.style, info.direction, t)
+        zgraphics.place(self.obj, self.x0 + (self.x1 - self.x0) * a, self.y0 + (self.y1 - self.y0) * a)
+        return true
+    }
+
+    void pause(self) {
+        if (self.state == "playing") {
+            self.state = "paused"
+            self.paused_at = __media_now()
+        }
+    }
+    void play(self) {
+        if (self.state == "paused") {
+            self.start = self.start + (__media_now() - self.paused_at)
+            self.state = "playing"
+        }
+    }
+    void cancel(self) { self.state = "cancelled" }
+    bool done(self) { return self.state == "completed" || self.state == "cancelled" }
+
+    // wait here until the movement is finished (the window keeps drawing)
+    void wait(self) {
+        while (!self.done()) {
+            if (typeof(self.obj) == "ZWidget") {
+                zgraphics.step()
+                if (!__ui_update(self.obj.app)) { self.cancel() }
+            } else {
+                zgraphics.step()
+                sleep(0.016)
+            }
+        }
+    }
+}
+
 module ZApp {
     __construct__(self, width, height, title) {
         self.width = width
@@ -3810,9 +3909,12 @@ module ZApp {
 
     void theme(self, mode, accent = "") { __ui_theme(self.h, mode, accent) }
     void bg(self, c) { __ui_theme(self.h, "", "", c) }
-    bool update(self) { return __ui_update(self.h) }
+    bool update(self) {
+        zgraphics.step()
+        return __ui_update(self.h)
+    }
     void run(self) {
-        while (__ui_update(self.h)) { }
+        while (self.update()) { }
     }
     any mouse(self) { return __ui_mouse(self.h) }
     void close(self) { __ui_close(self.h) }
@@ -3821,6 +3923,147 @@ module ZApp {
 module zgraphics {
     __construct__(self) {
         self.ready = true
+        self.active = []
+        self.cell_w = 32.0
+        self.cell_h = 32.0
+        self.grid_x = 0.0
+        self.grid_y = 0.0
+    }
+
+    // Roblox TweenInfo.new(time, EasingStyle, EasingDirection, RepeatCount, Reverses, DelayTime)
+    any tween(self, time = 1, style = "quad", direction = "out", repeat = 0, reverses = false, delay = 0) {
+        return ZTweenInfo(time, style, direction, repeat, reverses, delay)
+    }
+    any TweenInfo(self, time = 1, style = "quad", direction = "out", repeat = 0, reverses = false, delay = 0) {
+        return ZTweenInfo(time, style, direction, repeat, reverses, delay)
+    }
+
+    // grid: cell size and where the grid starts
+    void gridsize(self, w, h = 0, x = 0, y = 0) {
+        self.cell_w = float(w)
+        self.cell_h = float(w)
+        if (h != 0) { self.cell_h = float(h) }
+        self.grid_x = float(x)
+        self.grid_y = float(y)
+    }
+    any grid(self, col, row) { return ZGridCell(col, row) }
+
+    // position of a widget (or any object with x / y)
+    array pos(self, obj) {
+        if (typeof(obj) == "ZWidget") { return [float(obj.cget("x")), float(obj.cget("y"))] }
+        return [float(obj.x), float(obj.y)]
+    }
+    void place(self, obj, x, y) {
+        if (typeof(obj) == "ZWidget") { obj.move(x, y) }
+        else {
+            obj.x = x
+            obj.y = y
+        }
+    }
+
+    // [x, y], zgraphics.grid(col, row) or another widget -> [x, y] in pixels
+    array target(self, where) {
+        k = typeof(where)
+        if (k == "ZGridCell") { return [self.grid_x + float(where.col) * self.cell_w, self.grid_y + float(where.row) * self.cell_h] }
+        if (k == "array") { return [float(where[0]), float(where[1])] }
+        return self.pos(where)
+    }
+
+    // move an object; with a tween it glides there (returns the running tween:
+    //   .wait()  .pause()  .play()  .cancel()  .done())
+    any move_to(self, obj, where, tw = None) {
+        p = self.target(where)
+        k = typeof(tw)
+        if (tw == None || (k != "ZTweenInfo" && float(tw) <= 0.0)) {
+            self.place(obj, p[0], p[1])
+            return ZTweenRun(obj, p[0], p[1], p[0], p[1], ZTweenInfo(0, "linear", "in", 0, false, 0))
+        }
+        info = None
+        if (k == "ZTweenInfo") { info = tw }
+        else { info = ZTweenInfo(tw, "quad", "out", 0, false, 0) }
+        // a new movement of the same widget replaces the old one (like Roblox)
+        if (typeof(obj) == "ZWidget") {
+            for (r in self.active) {
+                if (typeof(r.obj) == "ZWidget" && r.obj.id == obj.id && r.obj.app == obj.app) { r.cancel() }
+            }
+        }
+        now = self.pos(obj)
+        r = ZTweenRun(obj, now[0], now[1], p[0], p[1], info)
+        self.active.add(r)
+        r.step()
+        return r
+    }
+
+    // advance every running tween (app.update() / app.run() call this)
+    void step(self) {
+        if (len(self.active) == 0) { return }
+        left = []
+        for (r in self.active) {
+            if (r.step()) { left.add(r) }
+        }
+        self.active = left
+    }
+
+    float sin(self, x) {
+        float pi = 3.141592653589793
+        float v = float(x)
+        v = v - floor(v / (2.0 * pi)) * 2.0 * pi
+        if (v > pi) { v = v - 2.0 * pi }
+        float x2 = v * v
+        return v * (1.0 - x2 / 6.0 * (1.0 - x2 / 20.0 * (1.0 - x2 / 42.0 * (1.0 - x2 / 72.0 * (1.0 - x2 / 110.0 * (1.0 - x2 / 156.0))))))
+    }
+    float pow2(self, x) { return exp(float(x) * 0.6931471805599453) }
+
+    float bounce_out(self, t) {
+        float x = float(t)
+        float n = 7.5625
+        float d = 2.75
+        if (x < 1.0 / d) { return n * x * x }
+        if (x < 2.0 / d) {
+            x = x - 1.5 / d
+            return n * x * x + 0.75
+        }
+        if (x < 2.5 / d) {
+            x = x - 2.25 / d
+            return n * x * x + 0.9375
+        }
+        x = x - 2.625 / d
+        return n * x * x + 0.984375
+    }
+
+    // "in" curve of a style, t from 0 to 1
+    float ease_in(self, style, t) {
+        float x = float(t)
+        if (style == "linear") { return x }
+        if (style == "sine") { return 1.0 - self.sin(x * 1.5707963267948966 + 1.5707963267948966) }
+        if (style == "quad") { return x * x }
+        if (style == "cubic") { return x * x * x }
+        if (style == "quart") { return x * x * x * x }
+        if (style == "quint") { return x * x * x * x * x }
+        if (style == "exponential" || style == "expo") {
+            if (x <= 0.0) { return 0.0 }
+            return self.pow2(10.0 * x - 10.0)
+        }
+        if (style == "circular" || style == "circ") { return 1.0 - sqrt(1.0 - x * x) }
+        if (style == "back") { return 2.70158 * x * x * x - 1.70158 * x * x }
+        if (style == "elastic") {
+            if (x <= 0.0) { return 0.0 }
+            if (x >= 1.0) { return 1.0 }
+            return 0.0 - self.pow2(10.0 * x - 10.0) * self.sin((x * 10.0 - 10.75) * 2.0943951023931953)
+        }
+        if (style == "bounce") { return 1.0 - self.bounce_out(1.0 - x) }
+        log("[zgraphics] unknown tween style '", style, "', using linear")
+        return x
+    }
+
+    float ease(self, style, direction, t) {
+        float x = float(t)
+        if (direction == "in") { return self.ease_in(style, x) }
+        if (direction == "inout") {
+            if (x < 0.5) { return self.ease_in(style, x * 2.0) / 2.0 }
+            return 1.0 - self.ease_in(style, 2.0 - x * 2.0) / 2.0
+        }
+        return 1.0 - self.ease_in(style, 1.0 - x)
     }
     any App(self, width = 500, height = 400, title = "ZL") { return ZApp(width, height, title) }
     any window(self, width = 500, height = 400, title = "ZL") { return ZApp(width, height, title) }
@@ -4557,14 +4800,15 @@ module yt {
     }
 }
 )ZLYT"},
-  {"disk",R"ZLDISK(
-// =====================================================================
+  {"disk",R"ZLDISK(// =====================================================================
 //  disk — hard disks, volumes and folders
 //
+//    disk.drive("USB")                  // work on this disk from now on (name, mount,
+//                                       //   device, "C:" on Windows/WSL); disk.drive() = current
 //    disk.show()                        // table of every mounted disk
 //    for (v in disk.list()) { log(v.mount, " ", disk.human(v.free)) }
 //    v = disk.info(".")                 // the disk this folder is on
-//    disk.free("/")  disk.total("/")  disk.used("/")   // bytes
+//    disk.free()  disk.total()  disk.used()        // bytes (chosen disk, or disk.free("/"))
 //    disk.human(123456789)              // "117.7 MB"
 //    disk.usage("examples")             // size of a folder (bytes)
 //    disk.biggest("~/Downloads", 10)    // the 10 largest files
@@ -4596,13 +4840,70 @@ module DiskVolume {
 }
 
 module disk {
+    __construct__(self) {
+        self.current = ""
+    }
+
     string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
 
     // "~/x" -> "/Users/you/x"
+    // "" -> the selected drive (or "."), relative paths -> inside the selected drive
     string path(self, p) {
         if (p == "~") { return self.home() }
         if (__re_test(p, "^~/")) { return self.home() + substr(p, 1, len(p)) }
-        return p
+        if (self.current == "") {
+            if (p == "") { return "." }
+            return p
+        }
+        if (p == "" || p == ".") { return self.current }
+        if (__re_test(p, "^/")) { return p }
+        if (__re_test(self.current, "/$")) { return self.current + p }
+        return self.current + "/" + p
+    }
+
+    // choose the disk the library works on:
+    //   disk.drive("USB")  disk.drive("/Volumes/USB")  disk.drive("disk4s1")  disk.drive("/dev/sdb1")
+    //   disk.drive("C:")   (Windows / WSL)    disk.drive("/")  (main disk)
+    //   disk.drive("")  back to normal (current folder)      disk.drive()  the chosen disk
+    any drive(self, which = None) {
+        if (which == None) {
+            if (self.current == "") { return self.info(".") }
+            return self.info(self.current)
+        }
+        w = ""
+        if (typeof(which) == "DiskVolume") { w = which.mount }
+        else { w = string(which) }
+        if (w == "") {
+            self.current = ""
+            return None
+        }
+        // Windows drive letter under WSL: "C:" / "c" -> /mnt/c
+        if (__re_test(w, "^[A-Za-z]:?[\\/]?$")) {
+            m = "/mnt/" + substr(w, 0, 1).lower()
+            if (f.isdir(m)) {
+                self.current = m
+                return self.info(m)
+            }
+        }
+        dev = __re_replace(w, "^/dev/", "")
+        for (v in self.list(true)) {
+            vd = __re_replace(v.device, "^/dev/", "")
+            if (v.mount == w || vd == dev || v.name.lower() == w.lower()) {
+                self.current = v.mount
+                return v
+            }
+        }
+        // a folder: use the disk it is on
+        if (f.isdir(self.path(w))) {
+            v = self.info(w)
+            if (v != None) {
+                self.current = v.mount
+                return v
+            }
+        }
+        log("[disk] no disk called '", w, "'. Disks:")
+        self.show()
+        return None
     }
 
     string home(self) { return __media_capture("printf %s \"$HOME\"") }
@@ -4643,7 +4944,7 @@ module disk {
     }
 
     // the disk a file or folder is on
-    any info(self, where = ".") {
+    any info(self, where = "") {
         r = self.parse(__media_capture("df -kP " + self.q(self.path(where)) + " 2>/dev/null"), true)
         if (len(r) == 0) {
             log("[disk] not found: ", where)
@@ -4652,10 +4953,10 @@ module disk {
         return r[0]
     }
 
-    int total(self, where = "/") { return self.info(where).total }
-    int used(self, where = "/") { return self.info(where).used }
-    int free(self, where = "/") { return self.info(where).free }
-    int percent(self, where = "/") { return self.info(where).percent }
+    int total(self, where = "") { return self.info(where).total }
+    int used(self, where = "") { return self.info(where).used }
+    int free(self, where = "") { return self.info(where).free }
+    int percent(self, where = "") { return self.info(where).percent }
 
     // 1536 -> "1.5 KB"
     string human(self, n) {
@@ -4676,14 +4977,14 @@ module disk {
     }
 
     // size of a folder (or file) in bytes, counting everything inside
-    int usage(self, where = ".") {
+    int usage(self, where = "") {
         g = __re_groups(__media_capture("du -sk " + self.q(self.path(where)) + " 2>/dev/null"), "^(\\d+)")
         if (len(g) == 0) { return 0 }
         return int(g[0]) * 1024
     }
 
     // every file below a folder (full paths)
-    array walk(self, where = ".") {
+    array walk(self, where = "") {
         result = []
         for (line in __re_split(__media_capture("find " + self.q(self.path(where)) + " -type f 2>/dev/null"), "\n")) {
             if (line != "") { result.add(line) }
@@ -4701,7 +5002,7 @@ module disk {
     }
 
     // the n largest files below a folder: list of [bytes, path]
-    array biggest(self, where = ".", n = 10) {
+    array biggest(self, where = "", n = 10) {
         result = []
         c = "find " + self.q(self.path(where)) + " -type f -exec du -k {} + 2>/dev/null | sort -rn | head -n " + string(int(n))
         for (line in __re_split(__media_capture(c), "\n")) {
@@ -4743,7 +5044,7 @@ module disk {
     }
 
     // open a folder in Finder / the file manager
-    void open(self, where = ".") {
+    void open(self, where = "") {
         p = self.q(self.path(where))
         if (self.system() == "Darwin") { __media_run("open " + p) }
         else { __media_run("xdg-open " + p + " >/dev/null 2>&1 &") }

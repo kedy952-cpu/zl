@@ -82,12 +82,15 @@ Tip: give types to hot code — `float mesafe(float x, float y) { ... }` — str
 
 ```zl
 #import { disk }
+disk.drive("USB")                         // choose the disk to work on: volume name, mount ("/Volumes/USB"),
+                                          //   device ("disk4s1", "/dev/sdb1"), "C:" on Windows/WSL, or "/"
+disk.drive()                              // the chosen disk;  disk.drive("") = back to the current folder
 disk.show()                               // table of every mounted disk
 for (v in disk.list()) {                  // disk.list(true) also shows system/virtual volumes
     log(v.name, " ", v.mount, " ", disk.human(v.free), " free of ", disk.human(v.total))
 }
 v = disk.info(".")                        // the disk a file/folder is on: .device .mount .total .used .free .percent .name
-disk.free("/")   disk.total("/")   disk.used("/")   disk.percent("/")   // bytes / percent
+disk.free()   disk.total()   disk.used()   disk.percent()   // chosen disk (or pass a path: disk.free("/"))
 disk.human(123456789)                     // "117.7 MB"
 disk.usage("~/Downloads")                 // size of a folder in bytes (du)
 disk.biggest("~/Downloads", 10)           // 10 largest files: [[bytes, path], ...]
@@ -100,7 +103,7 @@ log(disk.details("disk0"))                // diskutil info / lsblk details
 b = disk.sector("/dev/disk0", 0)          // raw bytes of one sector, READ ONLY, run with sudo
 disk.open("~/Desktop")                    // open in Finder / file manager
 ```
-See `examples/disk_ornek.zl`.
+After `disk.drive(...)`, relative paths (`disk.find("photos", "*.jpg")`, `disk.usage("")`) are inside the chosen disk. See `examples/disk_ornek.zl`.
 
 ## url — internet and repositories
 
@@ -203,6 +206,27 @@ app.run()
 ```
 Also: `label`, `password`, `radio`, `progressbar`, `frame`; every widget has `get()`, `set()`, `clicked()`, `configure(...)`, `hide()`, `color(...)`, `font(...)`.
 QML also runs with `zgraphics.qml { ... }`.
+
+### Moving things: zgraphics.move_to + tween
+`zgraphics.move_to(object, where, tween)` moves a widget (or any object with `x` / `y`). `where` is a pixel position `[x, y]`, a grid cell `zgraphics.grid(col, row)` or another widget. `tween` is optional: without it the object jumps at once; with it the object glides smoothly, like Roblox TweenService.
+
+```zl
+#import { zgraphics }
+app = zgraphics.App(500, 400, "Game")
+box = app.button("Box", 20, 20)
+
+tw = zgraphics.tween(1, "quad", "out")             // like TweenInfo.new(time, EasingStyle, EasingDirection, RepeatCount, Reverses, DelayTime)
+zgraphics.move_to(box, [300, 120], tw)             // to a pixel position
+zgraphics.gridsize(40)                             // grid cell size (gridsize(w, h, start_x, start_y))
+zgraphics.move_to(box, zgraphics.grid(3, 2), tw)   // to column 3, row 2
+zgraphics.move_to(box, [10, 10], 0.5)              // a number = time in seconds (quad, out)
+zgraphics.move_to(box, [10, 10])                   // no tween: jump
+app.run()
+```
+- `zgraphics.tween(time = 1, style = "quad", direction = "out", repeat = 0, reverses = false, delay = 0)` (also `zgraphics.TweenInfo(...)`). Styles: `linear`, `sine`, `quad`, `cubic`, `quart`, `quint`, `exponential`, `circular`, `back`, `bounce`, `elastic`; directions: `in`, `out`, `inout`. Roblox names such as `"Enum.EasingStyle.Back"` work too. `repeat = -1` repeats forever; `reverses = true` goes back after each run.
+- `move_to` returns the running tween: `.wait()` (wait until it ends, the window keeps drawing), `.pause()`, `.play()`, `.cancel()`, `.done()`. A new `move_to` on the same widget replaces the old one.
+- Tweens advance inside `app.update()` / `app.run()`; in your own loop just call `app.update()`. Also: `zgraphics.pos(obj)` → `[x, y]`, `zgraphics.ease(style, direction, t)`.
+See `examples/tween_ornek.zl`.
 
 ## Trust list
 

@@ -1,10 +1,12 @@
 // =====================================================================
 //  disk — hard disks, volumes and folders
 //
+//    disk.drive("USB")                  // work on this disk from now on (name, mount,
+//                                       //   device, "C:" on Windows/WSL); disk.drive() = current
 //    disk.show()                        // table of every mounted disk
 //    for (v in disk.list()) { log(v.mount, " ", disk.human(v.free)) }
 //    v = disk.info(".")                 // the disk this folder is on
-//    disk.free("/")  disk.total("/")  disk.used("/")   // bytes
+//    disk.free()  disk.total()  disk.used()        // bytes (chosen disk, or disk.free("/"))
 //    disk.human(123456789)              // "117.7 MB"
 //    disk.usage("examples")             // size of a folder (bytes)
 //    disk.biggest("~/Downloads", 10)    // the 10 largest files
@@ -36,13 +38,70 @@ module DiskVolume {
 }
 
 module disk {
+    __construct__(self) {
+        self.current = ""
+    }
+
     string q(self, s) { return "'" + replace(s, "'", "'\\''") + "'" }
 
     // "~/x" -> "/Users/you/x"
+    // "" -> the selected drive (or "."), relative paths -> inside the selected drive
     string path(self, p) {
         if (p == "~") { return self.home() }
         if (__re_test(p, "^~/")) { return self.home() + substr(p, 1, len(p)) }
-        return p
+        if (self.current == "") {
+            if (p == "") { return "." }
+            return p
+        }
+        if (p == "" || p == ".") { return self.current }
+        if (__re_test(p, "^/")) { return p }
+        if (__re_test(self.current, "/$")) { return self.current + p }
+        return self.current + "/" + p
+    }
+
+    // choose the disk the library works on:
+    //   disk.drive("USB")  disk.drive("/Volumes/USB")  disk.drive("disk4s1")  disk.drive("/dev/sdb1")
+    //   disk.drive("C:")   (Windows / WSL)    disk.drive("/")  (main disk)
+    //   disk.drive("")  back to normal (current folder)      disk.drive()  the chosen disk
+    any drive(self, which = None) {
+        if (which == None) {
+            if (self.current == "") { return self.info(".") }
+            return self.info(self.current)
+        }
+        w = ""
+        if (typeof(which) == "DiskVolume") { w = which.mount }
+        else { w = string(which) }
+        if (w == "") {
+            self.current = ""
+            return None
+        }
+        // Windows drive letter under WSL: "C:" / "c" -> /mnt/c
+        if (__re_test(w, "^[A-Za-z]:?[\\/]?$")) {
+            m = "/mnt/" + substr(w, 0, 1).lower()
+            if (f.isdir(m)) {
+                self.current = m
+                return self.info(m)
+            }
+        }
+        dev = __re_replace(w, "^/dev/", "")
+        for (v in self.list(true)) {
+            vd = __re_replace(v.device, "^/dev/", "")
+            if (v.mount == w || vd == dev || v.name.lower() == w.lower()) {
+                self.current = v.mount
+                return v
+            }
+        }
+        // a folder: use the disk it is on
+        if (f.isdir(self.path(w))) {
+            v = self.info(w)
+            if (v != None) {
+                self.current = v.mount
+                return v
+            }
+        }
+        log("[disk] no disk called '", w, "'. Disks:")
+        self.show()
+        return None
     }
 
     string home(self) { return __media_capture("printf %s \"$HOME\"") }
@@ -83,7 +142,7 @@ module disk {
     }
 
     // the disk a file or folder is on
-    any info(self, where = ".") {
+    any info(self, where = "") {
         r = self.parse(__media_capture("df -kP " + self.q(self.path(where)) + " 2>/dev/null"), true)
         if (len(r) == 0) {
             log("[disk] not found: ", where)
@@ -92,10 +151,10 @@ module disk {
         return r[0]
     }
 
-    int total(self, where = "/") { return self.info(where).total }
-    int used(self, where = "/") { return self.info(where).used }
-    int free(self, where = "/") { return self.info(where).free }
-    int percent(self, where = "/") { return self.info(where).percent }
+    int total(self, where = "") { return self.info(where).total }
+    int used(self, where = "") { return self.info(where).used }
+    int free(self, where = "") { return self.info(where).free }
+    int percent(self, where = "") { return self.info(where).percent }
 
     // 1536 -> "1.5 KB"
     string human(self, n) {
@@ -116,14 +175,14 @@ module disk {
     }
 
     // size of a folder (or file) in bytes, counting everything inside
-    int usage(self, where = ".") {
+    int usage(self, where = "") {
         g = __re_groups(__media_capture("du -sk " + self.q(self.path(where)) + " 2>/dev/null"), "^(\\d+)")
         if (len(g) == 0) { return 0 }
         return int(g[0]) * 1024
     }
 
     // every file below a folder (full paths)
-    array walk(self, where = ".") {
+    array walk(self, where = "") {
         result = []
         for (line in __re_split(__media_capture("find " + self.q(self.path(where)) + " -type f 2>/dev/null"), "\n")) {
             if (line != "") { result.add(line) }
@@ -141,7 +200,7 @@ module disk {
     }
 
     // the n largest files below a folder: list of [bytes, path]
-    array biggest(self, where = ".", n = 10) {
+    array biggest(self, where = "", n = 10) {
         result = []
         c = "find " + self.q(self.path(where)) + " -type f -exec du -k {} + 2>/dev/null | sort -rn | head -n " + string(int(n))
         for (line in __re_split(__media_capture(c), "\n")) {
@@ -183,7 +242,7 @@ module disk {
     }
 
     // open a folder in Finder / the file manager
-    void open(self, where = ".") {
+    void open(self, where = "") {
         p = self.q(self.path(where))
         if (self.system() == "Darwin") { __media_run("open " + p) }
         else { __media_run("xdg-open " + p + " >/dev/null 2>&1 &") }

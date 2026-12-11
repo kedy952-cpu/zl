@@ -13,6 +13,11 @@ for (x in disk.biggest(".", 5)) { log("  ", disk.human(x[0]), "  ", x[1]) }
 for (p in disk.find(".", "*.zl")) { log("  found: ", p) }
 log("files below this folder: ", len(disk.walk(".")))
 
+// choose a disk to work on (name, mount, device, or "C:" on Windows/WSL)
+// disk.drive("USB")
+// log(disk.human(disk.free()), " free on ", disk.drive().mount)
+// disk.drive("")      // back to this folder
+
 // physical disks (diskutil on Mac, lsblk on Linux)
 log(disk.drives())
 

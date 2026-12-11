@@ -1,0 +1,23 @@
+#import { zgraphics }
+
+app = zgraphics.App(520, 360, "move_to + tween")
+kutu = app.button("Kutu", 20, 20)
+zgraphics.gridsize(60)                       // grid cells are 60 x 60 px
+
+void zipla() {
+    // to grid cell (column 5, row 4), bouncing, 0.8 s
+    zgraphics.move_to(kutu, zgraphics.grid(5, 4), zgraphics.tween(0.8, "bounce", "out"))
+}
+void geri() {
+    // back to a pixel position, smooth start and end
+    zgraphics.move_to(kutu, [20, 20], zgraphics.tween(0.6, "quad", "inout"))
+}
+void salla() {
+    // elastic, goes there and comes back, 2 times
+    zgraphics.move_to(kutu, [360, 20], zgraphics.tween(0.7, "elastic", "out", 1, true))
+}
+
+app.button("Grid'e git", 20, 310, zipla)
+app.button("Geri", 160, 310, geri)
+app.button("Salla", 260, 310, salla)
+app.run()
